@@ -184,6 +184,25 @@ func TestGoLauncher(t *testing.T) {
 		t.Fatalf("the other root must still supply the resource: %q %v", data, err)
 	}
 
+	// Adding identical bytes under an explicitly excluded path cannot take
+	// ownership from the removed source in the other root.
+	const retired = "nested/directory/retired1.txt"
+	producer := filepath.Join("app space/other resources", retired)
+	stale := filepath.Join(root, "app space/target/custom classes", retired)
+	if data, err := os.ReadFile(stale); err != nil || string(data) != "retired marker" {
+		t.Fatalf("missing previously copied nested resource: %q %v", data, err)
+	}
+	if err := os.Remove(filepath.Join(root, producer)); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, filepath.Join("app space/extra resources", retired), "retired marker")
+	if out, err := exec.Command(binary, "run", "--root", root, "--app", "app").CombinedOutput(); err == nil ||
+		!bytes.Contains(out, []byte("Maven clean separately")) ||
+		!bytes.Contains(out, []byte("retired1.txt")) || bytes.Contains(out, []byte("WINC_TEST_VERSION=")) {
+		t.Fatalf("excluded source must not clear stale output: %v %s", err, out)
+	}
+	write(t, root, producer, "retired marker")
+
 	// An ordinary Maven compile does not remove orphaned copied resources.
 	const removedResource = "app space/extra resources/discard.txt"
 	if err := os.Remove(filepath.Join(root, removedResource)); err != nil {
@@ -365,8 +384,9 @@ func createProject(t *testing.T, root string) {
       <build><outputDirectory>${project.build.directory}/${fixture.output}</outputDirectory>
         <sourceDirectory>${project.basedir}/custom java</sourceDirectory>
         <resources><resource><directory>${project.basedir}/extra resources</directory>
-          <excludes><exclude>README.md</exclude><exclude>shared.txt</exclude></excludes></resource>
-          <resource><directory>${project.basedir}/other resources</directory></resource></resources>
+          <excludes><exclude>README.md</exclude><exclude>shared.txt</exclude><exclude>**/retired?.txt</exclude></excludes></resource>
+          <resource><directory>${project.basedir}/other resources</directory>
+          <includes><include>**/*.txt</include></includes></resource></resources>
       </build>
       <dependencies>
         <dependency><groupId>org.springframework.boot</groupId>
@@ -388,6 +408,7 @@ func createProject(t *testing.T, root string) {
 	write(t, root, "app space/extra resources/shared.txt", "shared marker")
 	write(t, root, "app space/extra resources/moved.txt", "same bytes")
 	write(t, root, "app space/other resources/shared.txt", "shared marker")
+	write(t, root, "app space/other resources/nested/directory/retired1.txt", "retired marker")
 	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper {}")
 	write(t, root, appSource, `package demo;
 

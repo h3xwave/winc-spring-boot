@@ -364,3 +364,35 @@ func TestResourceReceiptsOnlyForCopiedAgreedContent(t *testing.T) {
 		t.Fatalf("a different artifact must not block the current build: %v", err)
 	}
 }
+
+func TestMavenResourceAntSelection(t *testing.T) {
+	resource := mavenResource{
+		Includes: []string{"**/*.txt", "literal/[name].yml", "whole/"},
+		Excludes: []string{"README.txt", `**\internal\temp?.txt`, "nested/**/retired?.txt"},
+	}
+	for _, tt := range []struct {
+		path string
+		want bool
+	}{
+		{"story.txt", true},
+		{"README.txt", false},
+		{"readme.txt", true}, // Ant selection is case-sensitive on Windows too.
+		{"story.TXT", false},
+		{"literal/[name].yml", true},
+		{"literal/n.yml", false},
+		{"whole/deeper/anything.bin", true},
+		{"other/any.bin", false},
+		{"internal/temp1.txt", false},
+		{"deeper/internal/temp2.txt", false},
+		{"deeper/internal/temp22.txt", true},
+		{"nested/retired1.txt", false},
+		{"nested/a/b/retired2.txt", false},
+		{"somewhere/retired1.txt", true},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			if got := resource.includesResource(filepath.FromSlash(tt.path)); got != tt.want {
+				t.Fatalf("selected %q = %v; want %v", tt.path, got, tt.want)
+			}
+		})
+	}
+}

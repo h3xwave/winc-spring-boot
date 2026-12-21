@@ -203,6 +203,67 @@ func uniqueResourceProducers(records []resourceRecord) []resourceRecord {
 	return unique
 }
 
+// Maven applies includes and excludes to the path relative to the resource
+// root, before adding targetPath. Match Ant by path segment, not OS case rules.
+func (resource mavenResource) includesResource(relative string) bool {
+	relative = filepath.ToSlash(relative)
+	included := len(resource.Includes) == 0
+	for _, pattern := range resource.Includes {
+		included = included || antResourceMatch(pattern, relative)
+	}
+	for _, pattern := range resource.Excludes {
+		if antResourceMatch(pattern, relative) {
+			return false
+		}
+	}
+	return included
+}
+
+func antResourceMatch(pattern, relative string) bool {
+	pattern = strings.ReplaceAll(pattern, "\\", "/")
+	if strings.HasSuffix(pattern, "/") {
+		pattern += "**"
+	}
+	parts := strings.Split(relative, "/")
+	matched := make([]bool, len(parts)+1)
+	matched[0] = true
+	for _, segment := range strings.Split(pattern, "/") {
+		if segment == "**" {
+			for i := 1; i < len(matched); i++ {
+				matched[i] = matched[i] || matched[i-1]
+			}
+		} else {
+			for i := len(parts); i > 0; i-- {
+				matched[i] = matched[i-1] && antResourceSegment(segment, parts[i-1])
+			}
+			matched[0] = false
+		}
+	}
+	return matched[len(parts)]
+}
+
+func antResourceSegment(pattern, name string) bool {
+	if !strings.ContainsAny(pattern, "*?") {
+		return pattern == name
+	}
+	chars := []rune(name)
+	matched := make([]bool, len(chars)+1)
+	matched[0] = true
+	for _, ch := range pattern {
+		if ch == '*' {
+			for i := 1; i < len(matched); i++ {
+				matched[i] = matched[i] || matched[i-1]
+			}
+		} else {
+			for i := len(chars); i > 0; i-- {
+				matched[i] = matched[i-1] && (ch == '?' || ch == chars[i-1])
+			}
+			matched[0] = false
+		}
+	}
+	return matched[len(chars)]
+}
+
 func (c reuseCache) copiedResources(output string, resource mavenResource) ([]resourceRecord, error) {
 	if resource.Filtering || resource.Directory == "" || !filepath.IsAbs(resource.Directory) ||
 		resource.TargetPath != "" && !filepath.IsLocal(resource.TargetPath) {
@@ -226,6 +287,9 @@ func (c reuseCache) copiedResources(output string, resource mavenResource) ([]re
 		rel, err := filepath.Rel(root, source)
 		if err != nil {
 			return err
+		}
+		if !resource.includesResource(rel) {
+			return nil
 		}
 		target := filepath.Join(resource.TargetPath, rel)
 		dst := filepath.Join(output, target)

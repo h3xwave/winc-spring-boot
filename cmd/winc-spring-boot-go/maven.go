@@ -442,9 +442,11 @@ func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, std
 }
 
 type mavenResource struct {
-	Directory  string `xml:"directory"`
-	TargetPath string `xml:"targetPath"`
-	Filtering  bool   `xml:"filtering"`
+	Directory  string   `xml:"directory"`
+	TargetPath string   `xml:"targetPath"`
+	Filtering  bool     `xml:"filtering"`
+	Includes   []string `xml:"includes>include"`
+	Excludes   []string `xml:"excludes>exclude"`
 }
 
 type effectiveProject struct {
