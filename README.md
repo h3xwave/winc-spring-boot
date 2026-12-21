@@ -6,7 +6,7 @@ Winc plugin `h3xwave.spring-boot-go` runs Maven Spring Boot applications configu
 
 ## Installation
 
-1. Install Winc 0.3.978 or newer on Windows or Linux. Install JDK 17 or newer and a Maven 3.x distribution. Put Java and Maven on `PATH`, or point `JAVA_HOME` and `MAVEN_HOME` to their installations (for Maven, the directory containing `bin` and `boot`).
+1. Install Winc 0.3.978+ and JDK 17+ on Windows or Linux. Use a trusted root Maven Wrapper or install Maven 3.x. Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system Maven; Windows batch files require a local path without command metacharacters.
 2. Download the ZIP for your OS and CPU from [Releases](https://github.com/h3xwave/winc-spring-boot/releases) and extract it. Choose the named package, not **Source code**. Before a release, [main builds](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain) provide temporary, signed-in downloads. To build from source, use Go 1.23+ in the repository root: `go build -o ./dist/ ./cmd/winc-spring-boot-go`.
 3. Add the absolute `dist` directory to `PATH` before opening Winc. On Linux, grant `dist/winc-spring-boot-go` execute permission if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
 4. Enable **Plugins** under **Settings → Modules** if needed. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: Maven can execute project code.
@@ -47,5 +47,7 @@ Open the Maven reactor root in Winc and create `.winc/spring-boot-go.json`. The 
 Use `"module": "."` for an application in the root module. Paths in the example are relative to the workspace root. Use one JSON array element per JVM or application argument. Save edits before invoking a build.
 
 Click **Spring Boot (Go): Run** for the active file's configured module or configured default. Use **Choose application** if there is no unambiguous target. Choices come from the configuration file, not a source scan.
+
+**Fast restart** (`reuse`) skips Maven after a successful run. It checks project sources, build settings, profiles, outputs and dependencies against a per-user snapshot. Use **Run** after edits or external changes (e.g. a parent POM outside this workspace). Runtime arguments can change without rebuilding.
 
 Maven compiles the reactor and exports the runtime classpath. The launcher reads the output directory and direct `system` JARs from the selected module's effective model with the same Maven profiles. `provided` and test dependencies stay out. The entry must still have matching source and bytecode. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.

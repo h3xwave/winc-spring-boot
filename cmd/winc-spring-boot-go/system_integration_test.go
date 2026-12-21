@@ -91,7 +91,7 @@ func TestSystemScope(t *testing.T) {
 	for _, profiles := range [][]string{{"jdbc"}, nil} {
 		var out, stderr bytes.Buffer
 		a := app{ID: "app", Module: "app space", MainClass: "App", MavenProfiles: profiles}
-		err := launch(context.Background(), root, a, &out, &stderr)
+		err := launch(context.Background(), root, a, "run", &out, &stderr)
 		if err != nil || !strings.Contains(out.String(), fmt.Sprintf("JDBC=%t", len(profiles) != 0)) {
 			t.Fatalf("profiles %v: %v\n%s\n%s", profiles, err, &out, &stderr)
 		}

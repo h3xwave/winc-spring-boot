@@ -26,6 +26,13 @@
       "args": [
         "run"
       ]
+    },
+    {
+      "kind": "process",
+      "command": "winc-spring-boot-go",
+      "args": [
+        "reuse"
+      ]
     }
   ],
   "contributes": {
@@ -64,7 +71,7 @@
         ],
         "cwd": "${project:root}",
         "in": "terminal",
-        "save": "file",
+        "save": "all",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json"
@@ -85,7 +92,48 @@
         ],
         "cwd": "${project:root}",
         "in": "terminal",
-        "save": "file",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json"
+          ]
+        }
+      },
+      {
+        "id": "reuse",
+        "title": "%command.reuse%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "reuse",
+          "--root",
+          "${project:root}",
+          "--file=${file:path}"
+        ],
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json"
+          ]
+        }
+      },
+      {
+        "id": "reuse-selected",
+        "title": "%command.reuse%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "reuse",
+          "--root",
+          "${project:root}",
+          "--app",
+          "${input:app}"
+        ],
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json"
@@ -105,6 +153,10 @@
             {
               "title": "%command.run%",
               "command": "h3xwave.spring-boot-go.run-selected"
+            },
+            {
+              "title": "%command.reuse%",
+              "command": "h3xwave.spring-boot-go.reuse-selected"
             }
           ]
         }
@@ -116,6 +168,17 @@
         "where": "toolbar",
         "title": "%command.run%",
         "icon": "winc:run",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot-go.reuse",
+        "where": "toolbar",
+        "title": "%command.reuse%",
+        "icon": "winc:restart",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json"

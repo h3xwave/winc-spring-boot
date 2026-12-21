@@ -3,5 +3,6 @@
   "plugin.description": "通过外部 Go 启动器运行显式配置的 Maven Spring Boot 应用。",
   "input.app": "应用",
   "command.run": "Spring Boot（Go）：启动",
-  "command.selected": "Spring Boot（Go）：选择应用"
+  "command.selected": "Spring Boot（Go）：选择应用",
+  "command.reuse": "快速重跑"
 }

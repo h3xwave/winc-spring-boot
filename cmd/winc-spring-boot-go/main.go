@@ -29,15 +29,15 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		fmt.Fprintln(stdout, "winc-spring-boot-go 0.1.0")
 		return nil
 	}
-	if len(args) == 0 || (args[0] != "run" && args[0] != "discover") {
-		return errors.New("usage: winc-spring-boot-go discover|run --root <workspace> [--app <id>] [--file <path>]")
+	if len(args) == 0 || (args[0] != "run" && args[0] != "reuse" && args[0] != "discover") {
+		return errors.New("usage: winc-spring-boot-go discover|run|reuse --root <workspace> [--app <id>] [--file <path>]")
 	}
 	mode := args[0]
 	flags := flag.NewFlagSet(mode, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	root := flags.String("root", ".", "Maven workspace")
 	var activeFile, appID string
-	if mode == "run" {
+	if mode == "run" || mode == "reuse" {
 		flags.StringVar(&activeFile, "file", "", "active source file")
 		flags.StringVar(&appID, "app", "", "explicit application id")
 	}
@@ -63,5 +63,5 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
-	return launch(ctx, p.Root, app, stdout, stderr)
+	return launch(ctx, p.Root, app, mode, stdout, stderr)
 }

@@ -239,7 +239,7 @@ func optionWords(s string) ([]string, error) {
 	return words, nil
 }
 
-func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer) error {
+func launch(ctx context.Context, root string, app app, mode string, stdout, stderr io.Writer) error {
 	module := filepath.Join(root, app.Module)
 	if st, err := os.Stat(filepath.Join(module, "pom.xml")); err != nil || !st.Mode().IsRegular() {
 		return fmt.Errorf("application %q module has no pom.xml: %s", app.ID, module)
@@ -267,6 +267,19 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 		return err
 	}
 	defer os.RemoveAll(temp)
+
+	cache, cacheErr := m.reuseCache(app)
+	if mode == "reuse" {
+		if cacheErr == nil {
+			if cp, err := cache.load(app); err == nil {
+				if err := validateMainSource(module, app); err != nil {
+					return err
+				}
+				return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
+			}
+		}
+		return errors.New("no valid cached Maven build; use run to rebuild before reuse")
+	}
 
 	// Maven's reactor resolves the workspace dependencies when compile and the
 	// classpath goal run together. Separate per-run files avoid reusing old JAR
@@ -324,8 +337,13 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 	if deps != "" {
 		cp += string(os.PathListSeparator) + deps
 	}
-	// Do not require every dependency classes directory to exist. Maven can
-	// legitimately export an empty reactor module with no compiled output.
+	if cacheErr != nil || cache.save(m, app, cp) != nil {
+		fmt.Fprintln(stderr, "[Spring Boot] Could not cache this build for reuse")
+	}
+	return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
+}
+
+func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, stdout, stderr io.Writer) error {
 	argv := append([]string{}, app.JVMArgs...)
 	if runtime.GOOS == "windows" {
 		argfile := filepath.Join(temp, "java-classpath.args")

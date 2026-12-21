@@ -124,6 +124,15 @@ func TestGoLauncher(t *testing.T) {
 	if !bytes.Equal(installedMarker(t, installed), old) {
 		t.Fatal("launch overwrote the installed OLD JAR")
 	}
+	reused := run(t, root, binary, "reuse", "--root", root, "--app", "app")
+	if !strings.Contains(reused, "WINC_TEST_VERSION=NEW") || strings.Contains(reused, "[INFO] BUILD SUCCESS") {
+		t.Fatalf("expected reuse without Maven: %s", reused)
+	}
+	writeMarker(t, root, "CHANGED")
+	cmd := exec.Command(binary, "reuse", "--root", root, "--app", "app")
+	if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("use run to rebuild")) {
+		t.Fatalf("accepted stale dependency: %v %s", err, out)
+	}
 }
 
 func run(t *testing.T, dir, program string, args ...string) string {
