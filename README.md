@@ -2,14 +2,16 @@
 
 [简体中文](README.zh-CN.md)
 
-Winc plugin `h3xwave.spring-boot-go` discovers and runs Spring Boot applications. Open a Maven root and choose **Run**. No configuration is required for conventional Java and Kotlin projects.
+Winc plugin `h3xwave.spring-boot-go` discovers and runs Spring Boot applications. Open a Maven or Gradle root and choose **Run**. No configuration is required for conventional Java and Kotlin projects.
 
 ## Installation
 
-1. Install Winc 0.3.978+ and JDK 17+ on Windows or Linux. Use a trusted root Maven Wrapper or install Maven 3.x. Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system Maven; Windows batch files require a local path without command metacharacters.
+1. Install Winc 0.3.978+ and JDK 17+ on Windows, Linux or macOS. Use a trusted project Wrapper or install Maven 3.x or Gradle (tested with 8.13). Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system tools; Windows batch files require a local path without command metacharacters.
 2. Download the ZIP for your OS and CPU from [Releases](https://github.com/h3xwave/winc-spring-boot/releases) and extract it. Choose the named package, not **Source code**. Before a release, [main builds](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain) provide temporary, signed-in downloads. To build from source, use Go 1.23+ in the repository root: `go build -o ./dist/ ./cmd/winc-spring-boot-go`.
-3. Add the absolute `dist` directory to `PATH` before opening Winc. On Linux, grant `dist/winc-spring-boot-go` execute permission if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
-4. Enable **Plugins** under **Settings → Modules** if needed. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: Maven can execute project code.
+3. Add the absolute `dist` directory to the `PATH` visible to Winc. On Linux and macOS, use `chmod +x dist/winc-spring-boot-go` if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
+4. Enable **Plugins** under **Settings → Modules** if needed. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: build tools and Wrappers can execute project code.
+
+On macOS choose `ARM64` for Apple Silicon or `X64` for Intel. Builds are not Apple-notarized. Check the release checksum and follow macOS security prompts. GUI apps may not inherit your terminal's `PATH`. Homebrew Maven is supported; if necessary point `MAVEN_HOME` at `$(brew --prefix maven)/libexec`.
 
 Installing by Git URL alone does **not** build or install the launcher. Install the matching binary as in steps 2–3, and restart Winc when changing `PATH`. Keep the extracted directory in place.
 
@@ -61,3 +63,11 @@ Ordinary Run checks for orphaned **unfiltered resources** after Maven resolves t
 Maven compiles the reactor and exports the runtime classpath. Only `system` dependencies in the launch module's effective POM (including inherited dependencies and active profiles) are added. A local JDBC driver declared only by a sibling module is not transitive: declare it in the launch module or its parent. `provided` and test dependencies stay out.
 
 The launcher checks the selected source and the existence of its compiled class. Existence alone does not guarantee that Maven recompiled it in this run. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.
+
+## Gradle
+
+With no root POM, Gradle builds use `gradlew` or `gradle` and the selected module's `bootRun` (`JavaExec`) or `classes`. Use the module directory, not its task path. Leave `workingDirectory` unset to keep the task's own working directory.
+
+Discovery scans standard sources without evaluating Gradle settings or `springBoot.mainClass`. It may list examples outside the build; Gradle validates project membership at launch. For a file in a library or an uncertain nested directory, set `defaultApp` or choose the app explicitly. For unusual layouts, set `mainSource` explicitly. A task can also launch directly from a JAR without local sources.
+
+Run and Debug use the task's classpath. Fast restart skips other main-build tasks (including prerequisites and finalizers) and looks for the main class in classpath directories and JARs, not for dependency freshness. Run normally after changes. Build logic and included builds can still execute. A broken Wrapper is an error, not a fallback to system Gradle. On Windows use local workspace, Gradle and temporary paths without batch metacharacters such as `%`, `!` or `&`.

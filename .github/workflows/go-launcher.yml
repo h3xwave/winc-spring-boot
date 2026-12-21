@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   maven-integration:
-    name: Maven integration (${{ matrix.os }})
+    name: Go launcher (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -33,6 +33,10 @@ jobs:
             binary: winc-spring-boot-go
           - os: windows-latest
             binary: winc-spring-boot-go.exe
+          - os: macos-15
+            binary: winc-spring-boot-go
+          - os: macos-15-intel
+            binary: winc-spring-boot-go
     steps:
       - uses: actions/checkout@v6
         with:
@@ -48,7 +52,7 @@ jobs:
       - name: Check Maven and run Go tests
         run: |
           mvn --version
-          go vet ./...
+          go vet -tags=integration ./...
           go test ./...
       - name: Verify mixed Java and Kotlin main classes on a case-sensitive filesystem
         if: runner.os == 'Linux'
@@ -71,6 +75,15 @@ jobs:
         env:
           WINC_TEST_BINARY: dist/${{ matrix.binary }}
         run: go test -tags=integration -count=1 -timeout 10m ./tests/...
+      - name: Install Gradle for the additional build-tool suite
+        if: runner.os == 'Linux' || runner.os == 'Windows'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - name: Test Gradle task isolation
+        if: runner.os == 'Linux' || runner.os == 'Windows'
+        run: go test -v -tags=integration -run '^TestGradleLaunch$' -count=1 -timeout 10m ./cmd/...
       - uses: actions/upload-artifact@v6
         with:
           name: winc-spring-boot-go-${{ steps.plugin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}

@@ -309,6 +309,9 @@ func seedMaven(t *testing.T, root, local string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Stat(filepath.Join(home, "boot")); os.IsNotExist(err) {
+		home = filepath.Join(home, "libexec") // Homebrew distribution
+	}
 	t.Setenv("MAVEN_HOME", home)
 	jars, err := filepath.Glob(filepath.Join(home, "boot/plexus-classworlds-*.jar"))
 	if err != nil || len(jars) != 1 {

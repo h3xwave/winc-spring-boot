@@ -57,6 +57,9 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		}
 		fmt.Fprintf(stdout, "[Spring Boot] JDWP localhost:%d (suspend=%t)\n", request.port, request.suspend)
 	}
+	if p.Gradle {
+		return gradleLaunch(ctx, p.Root, app, request.mode, stdout, stderr)
+	}
 	return launch(ctx, p.Root, app, request.mode, stdout, stderr)
 }
 
@@ -77,7 +80,7 @@ func parseInvocation(args []string) (invocation, error) {
 	request.mode = args[0]
 	flags := flag.NewFlagSet(request.mode, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	flags.StringVar(&request.root, "root", ".", "Maven workspace")
+	flags.StringVar(&request.root, "root", ".", "Maven or Gradle workspace")
 	if request.mode == "debug" {
 		flags.IntVar(&request.port, "port", 5005, "local JDWP port")
 		flags.BoolVar(&request.suspend, "suspend", false, "wait for a debugger before main")

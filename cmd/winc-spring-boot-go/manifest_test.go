@@ -118,6 +118,14 @@ func TestWincManifestCLIContract(t *testing.T) {
 		t.Fatal("missing application picker")
 	}
 
+	checkProjectFiles := func(t *testing.T, action manifestAction) {
+		t.Helper()
+		for _, name := range []string{configFile, "pom.xml", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"} {
+			if !slices.Contains(action.When.ProjectFiles, name) {
+				t.Errorf("Winc action %q / %q cannot match a project with only %q: %v", action.ID, action.Command, name, action.When.ProjectFiles)
+			}
+		}
+	}
 	commands := make(map[string]bool)
 	for _, command := range manifest.Contributes.Commands {
 		t.Run(command.ID, func(t *testing.T) {
@@ -125,9 +133,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 				t.Fatalf("duplicate command %q", command.ID)
 			}
 			commands[command.ID] = true
-			if !slices.Contains(command.When.ProjectFiles, "pom.xml") {
-				t.Fatalf("Maven command cannot match a POM-only project: %v", command.When.ProjectFiles)
-			}
+			checkProjectFiles(t, command)
 			mode, selected := strings.CutSuffix(command.ID, "-selected")
 			want := invocation{mode: mode, root: root, activeFile: file}
 			if selected {
@@ -165,6 +171,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 	}
 	for _, actions := range [][]manifestAction{manifest.Contributes.Buttons, manifest.Contributes.Menus, manifest.Contributes.Keybindings} {
 		for _, target := range actions {
+			checkProjectFiles(t, target)
 			id, dialog := strings.CutPrefix(target.Command, "dialog:"+manifest.ID+".")
 			if !(dialog && dialogs[id]) && !hasCommand(target.Command) {
 				t.Errorf("unknown Winc action %q", target.Command)

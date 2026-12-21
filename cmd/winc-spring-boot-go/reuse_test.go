@@ -154,6 +154,7 @@ func TestReuseRejectsUntrustedOrUnstableBuild(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", m.root)
 	t.Setenv("LOCALAPPDATA", m.root)
+	t.Setenv("HOME", m.root) // macOS uses HOME/Library/Caches rather than XDG_CACHE_HOME.
 	if _, err := openReuseCache(m.root, m.tools, a); err == nil {
 		t.Fatal("trusted a cache inside the workspace")
 	}
