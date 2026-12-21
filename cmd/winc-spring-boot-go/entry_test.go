@@ -71,6 +71,11 @@ func TestStaleMain(t *testing.T) {
 		"/*" + valid + "*/ package demo; class App {}",
 		`package demo; class App { class Nested { public static void main(String[] args) {} } }`,
 		`package demo; class App { String example = "static void main("; }`,
+		`package demo; class App<T extends Parent> {}`,
+		`package demo; class Other { class App extends Parent {} }`,
+		`package demo; class Renamed extends Parent {}`,
+		`package changed; class App extends Parent {}`,
+		`package demo; class App { /* class App extends Parent {} */ }`,
 	} {
 		entryFile(t, module, path, code)
 		if err := validateMainSource(module, a); err == nil {
@@ -127,6 +132,7 @@ func TestKotlinFacadeSelection(t *testing.T) {
 	}
 	if err := os.WriteFile(file, []byte(`// @file:JvmName("IgnoreMe")
 /* Previous name:
+/* example /* nested */ */
 @file:JvmName("EntryKt")
 */
 @file:JvmName("Application")
@@ -152,6 +158,7 @@ fun main() {}`), 0o600); err != nil {
 	}
 	if err := os.WriteFile(file, []byte(`@file:JvmName("Different")
 package two
+/* /* test */ fun main() {} */
 val sample = """fun main() {}"""
 class Example { fun main() {} }`), 0o600); err != nil {
 		t.Fatal(err)
@@ -172,12 +179,21 @@ func TestMainSourceVariants(t *testing.T) {
 	for _, tc := range []struct{ path, class, source string }{
 		{"src/main/java/two/entry.kt", "two.EntryKt", "package two\nfun main() {}"},
 		{"src/main/kotlin/two/entry.kt", "two.EntryKt", "package two\nfun main() {}"},
+		{"src/main/kotlin/two/entry.kt", "two.Named", `/* /* old */ @file:JvmName("Wrong") */
+@file:JvmName("Named")
+package two
+fun main() {}`},
 		{"src/main/java/two/App.kt", "two.App", "package two\nobject App { @JvmStatic fun main(args: Array<String>) {} }"},
 		{"src/main/java/two/App.java", "two.App", `package two; class App { public static <T> void main(String[] args) {} }`},
 		{"src/main/java/two/App.java", "two.App", `package two; class App { static public <T extends Comparable<T>>void main(String... args) {} }`},
+		{"src/main/java/two/App.java", "two.App", `package two; class App extends Parent {}`},
+		{"src/main/java/two/App.java", "two.App", `package two; class App<T extends Comparable<T>> extends Parent<T> {}`},
 	} {
 		root := t.TempDir()
 		entryFile(t, root, tc.path, tc.source)
+		if strings.Contains(tc.source, "extends Parent") && len(mainClasses(tc.path, tc.source)) != 0 {
+			t.Fatalf("subclass without its own main should not be discovered: %s", tc.source)
+		}
 		for _, explicit := range []string{"", tc.path} {
 			if err := validateMainSource(root, app{MainClass: tc.class, MainSource: explicit}); err != nil {
 				t.Errorf("%s: %v", tc.source, err)
