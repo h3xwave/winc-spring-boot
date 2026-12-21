@@ -1040,10 +1040,17 @@ if ($Target.BuildTool -eq 'maven') {
     $mainClassRel = ($Target.Fqcn -replace '\.', '\') + '.class'
     $mainClassFile = Join-Path $classesDir $mainClassRel
 
+    # A marker is valid only after both exports complete. Older caches have no marker.
+    $marker = "$cpFile.inputs"
+    $wrapper = $UseWrapper -and (Test-Path -LiteralPath (Join-Path $RootNorm 'mvnw.cmd') -PathType Leaf)
+    $inputs = @($Target.ModuleDir, $UseWrapper, $wrapper, $MavenPref, $BuildProfiles) -join "`n"
+    $matchesInputs = (Test-Path -LiteralPath $marker -PathType Leaf) -and
+        [IO.File]::ReadAllText($marker, [Text.Encoding]::UTF8) -ceq $inputs
+    $needCp = -not $matchesInputs -or (Test-PomNewerThanClasspath -RootNorm $RootNorm -ClasspathFile $cpFile)
+    $needSysCp = $hasSystemScope -and (-not $matchesInputs -or (Test-PomNewerThanClasspath -RootNorm $RootNorm -ClasspathFile $sysCpFile))
+
     if ($Action -ne 'reuse') {
         $mvn = Resolve-MavenExe -RootNorm $RootNorm -UseWrapper $UseWrapper -Preference $MavenPref
-        $needCp = Test-PomNewerThanClasspath -RootNorm $RootNorm -ClasspathFile $cpFile
-        $needSysCp = $hasSystemScope -and (Test-PomNewerThanClasspath -RootNorm $RootNorm -ClasspathFile $sysCpFile)
         $mvnArgs = @()
         if ($Target.ModuleRel -ne '.') {
             $mvnArgs += @('-pl', $Target.ModuleRel, '-am')
@@ -1068,6 +1075,9 @@ if ($Target.BuildTool -eq 'maven') {
             Write-Output ("[DryRun] BUILD_CMD: " + (Format-CommandPreview -Exe $mvn -ArgsList $mvnArgs))
         } else {
             Write-Output ("[Spring Boot] " + $(if ($needCp) { '编译并导出运行时 classpath...' } else { '增量编译（复用现有 classpath）...' }))
+            if (($needCp -or $needSysCp) -and [IO.File]::Exists($marker)) { [IO.File]::Delete($marker) }
+            if ($needCp -and [IO.File]::Exists($cpFile)) { [IO.File]::Delete($cpFile) }
+            if ($needSysCp -and [IO.File]::Exists($sysCpFile)) { [IO.File]::Delete($sysCpFile) }
             Push-Location -LiteralPath $RootNorm
             try {
                 & $mvn @mvnArgs
@@ -1111,6 +1121,9 @@ if ($Target.BuildTool -eq 'maven') {
             }
         }
     } else {
+        if ($needCp -or $needSysCp) {
+            Fail 'classpath 缓存缺失或构建配置已变化，请先使用「启动」重新生成。' 2
+        }
         Write-Output '[Spring Boot] 快速重跑模式：跳过 Maven 编译，直接复用已有 class 和 classpath。'
     }
 
@@ -1134,8 +1147,11 @@ if ($Target.BuildTool -eq 'maven') {
     if (-not (Test-Path -LiteralPath $cpFile -PathType Leaf)) {
         Fail "未找到 runtime classpath 文件：$cpFile。请先使用「Spring Boot：启动」生成 classpath。" 2
     }
-    if ($hasSystemScope -and $Action -eq 'reuse' -and -not (Test-Path -LiteralPath $sysCpFile -PathType Leaf)) {
+    if ($hasSystemScope -and -not (Test-Path -LiteralPath $sysCpFile -PathType Leaf)) {
         Fail "检测到项目含 system 作用域依赖，但未找到 $sysCpFile。请先点击一次「Spring Boot：启动」生成依赖列表。" 2
+    }
+    if ($needCp -or $needSysCp) {
+        [IO.File]::WriteAllText($marker, $inputs, $Utf8NoBom)
     }
 
     $deps = [IO.File]::ReadAllText($cpFile, [Text.Encoding]::UTF8).TrimEnd([char[]]@(13, 10))

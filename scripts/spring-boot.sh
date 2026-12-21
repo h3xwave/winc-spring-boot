@@ -479,18 +479,27 @@ if [ "$BUILD_TOOL" = "maven" ]; then
   if find "$PROJECT_ROOT" \( -name .git -o -name target -o -name build -o -name node_modules -o -name .idea -o -name .vscode -o -name .winc -o -name out -o -name dist \) -prune -o -name pom.xml -type f -print | xargs grep -Eq '<scope>[[:space:]]*system[[:space:]]*</scope>' 2>/dev/null; then
     HAS_SYSTEM_SCOPE=1
   fi
-  if [ "$ACTION" != "reuse" ]; then
+  MARKER="$CP_FILE.inputs"
+  WRAPPER=0
+  if [ "${SB_USE_WRAPPER:-true}" = true ] && [ -f "$PROJECT_ROOT/mvnw" ]; then WRAPPER=1; fi
+  cache_inputs() {
+    printf '%s\n' "$MODULE_DIR" "${SB_USE_WRAPPER:-true}" "$WRAPPER" "${SB_MAVEN_CMD:-auto}" "$BUILD_PROFILES"
+  }
+  needs_export() {
+    [ ! -f "$1" ] || ! cache_inputs | cmp -s - "$MARKER" ||
+      find "$PROJECT_ROOT" \( -name .git -o -name target -o -name build -o -name node_modules -o -name .idea -o -name .vscode -o -name .winc -o -name out -o -name dist \) -prune -o -name pom.xml -newer "$1" -print | grep -q .
+  }
+  NEED_CP=0
+  NEED_SYS_CP=0
+  if needs_export "$CP_FILE"; then NEED_CP=1; fi
+  if [ "$HAS_SYSTEM_SCOPE" = 1 ] && needs_export "$SYS_CP_FILE"; then NEED_SYS_CP=1; fi
+  if [ "$ACTION" = "reuse" ]; then
+    [ "$NEED_CP$NEED_SYS_CP" = 00 ] || fail 'Classpath missing or build inputs changed. Run without Fast Restart first.' 2
+  else
     MVN=$(resolve_maven)
-    NEED_CP=0
-    if [ ! -f "$CP_FILE" ] || find "$PROJECT_ROOT" \( -name .git -o -name target -o -name build -o -name node_modules -o -name .idea -o -name .vscode -o -name .winc -o -name out -o -name dist \) -prune -o -name pom.xml -newer "$CP_FILE" -print | grep -q .; then
-      NEED_CP=1
-    fi
-    NEED_SYS_CP=0
-    if [ "$HAS_SYSTEM_SCOPE" = "1" ]; then
-      if [ ! -f "$SYS_CP_FILE" ] || find "$PROJECT_ROOT" \( -name .git -o -name target -o -name build -o -name node_modules -o -name .idea -o -name .vscode -o -name .winc -o -name out -o -name dist \) -prune -o -name pom.xml -newer "$SYS_CP_FILE" -print | grep -q .; then
-        NEED_SYS_CP=1
-      fi
-    fi
+    if [ "$NEED_CP$NEED_SYS_CP" != 00 ]; then rm -f "$MARKER"; fi
+    if [ "$NEED_CP" = 1 ]; then rm -f "$CP_FILE"; fi
+    if [ "$NEED_SYS_CP" = 1 ]; then rm -f "$SYS_CP_FILE"; fi
     cd "$PROJECT_ROOT"
     set --
     [ "$MODULE_REL" != "." ] && set -- -pl "$MODULE_REL" -am
@@ -520,9 +529,10 @@ if [ "$BUILD_TOOL" = "maven" ]; then
   fi
 
   [ -f "$CP_FILE" ] || fail "Classpath file not found: $CP_FILE. Run without Fast Restart first." 2
-  if [ "$HAS_SYSTEM_SCOPE" = "1" ] && [ "$ACTION" = "reuse" ] && [ ! -f "$SYS_CP_FILE" ]; then
+  if [ "$HAS_SYSTEM_SCOPE" = "1" ] && [ ! -f "$SYS_CP_FILE" ]; then
     fail "System-scope dependency classpath file not found: $SYS_CP_FILE. Run without Fast Restart first." 2
   fi
+  if [ "$NEED_CP$NEED_SYS_CP" != 00 ]; then cache_inputs > "$MARKER"; fi
   DEPS=$(tr -d '\r\n' < "$CP_FILE")
   SYS_DEPS=""
   [ -f "$SYS_CP_FILE" ] && SYS_DEPS=$(tr -d '\r\n' < "$SYS_CP_FILE")

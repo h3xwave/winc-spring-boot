@@ -8,7 +8,7 @@ A universal declarative Winc v1 plugin (`h3xwave.spring-boot`) for discovering a
 
 - **Multi-app auto-discovery**: Scans `@SpringBootApplication` classes with `main` methods, `spring-boot-maven-plugin` `<mainClass>` / `<start-class>` declarations in `pom.xml`, and `springBoot.mainClass` in `build.gradle(.kts)`.
 - **Module-aware launch & per-app config**: Clicking toolbar `Run` / `Debug` automatically picks the app for the active file's module; the **Spring Boot Config** dialog lets you switch apps and remembers profiles, JVM args, program args, and optional working directory independently per app.
-- **Direct launch mode (default for Maven)**: Runs `compile` with `-pl <module> -am`, exports the runtime (and `system`, when present) classpath only when `pom.xml` changes, and launches `java` directly (using `@argfile` automatically when the Windows classpath is long).
+- **Direct launch mode (default for Maven)**: Runs `compile` with `-pl <module> -am` and starts `java` directly (using `@argfile` for long Windows classpaths). A newer POM, changed Maven profiles or launcher settings, or missing cache metadata requires a normal Run to refresh the runtime and optional system classpaths before Fast Restart.
 - **Build tool mode**: Optional `mvn spring-boot:run` mode for Maven; Gradle uses `bootRun` with a bundled init script that reads JVM/JDWP args and the optional working directory from the environment.
 - **JDWP debug launch**: Starts with `-agentlib:jdwp=transport=dt_socket,server=y,suspend=n|y,address=127.0.0.1:<port>` for attaching IDEA / VS Code Remote JVM Debug or `jdb`.
 - **Fast restart & DevTools reload**: Includes a no-build quick restart command and a background incremental compile command.

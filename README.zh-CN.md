@@ -8,7 +8,7 @@
 
 - **多入口自动发现**：同时扫描 `@SpringBootApplication` + `main` 启动类、`pom.xml` 中 `spring-boot-maven-plugin` 的 `<mainClass>` / `<start-class>`，以及 `build.gradle(.kts)` 中 `springBoot.mainClass`。
 - **按模块自动切换 & 独立记住参数**：打开哪个模块里的任意文件，点工具栏「启动」/「调试」即自动启动对应模块；在「Spring Boot 配置」弹窗中也可手动切换并独立保存每个入口的 Spring Profile、Maven Profile、JVM 参数、程序参数与工作目录，互不覆盖。
-- **直启模式（Maven 默认，推荐）**：从项目根目录执行 `compile`（多模块自动带 `-pl <module> -am`），仅在首次运行或 `pom.xml` 变更时导出 runtime（及项目含 `<scope>system</scope>` 时的 system）classpath，直接用 `java` 启动（Windows 下 classpath 超长时自动切换 `@argfile`）。
+- **直启模式（Maven 默认，推荐）**：从项目根目录执行 `compile`（多模块自动带 `-pl <module> -am`），直接用 `java` 启动（Windows 超长 classpath 自动使用 `@argfile`）。POM 更新、Maven Profile 或启动工具设置变化、缓存元数据缺失时，需先普通启动刷新 runtime 和可选的 system classpath，再快速重跑。
 - **构建工具模式**：Maven 可选切换为 `spring-boot:run`；Gradle 使用 `bootRun`，由插件内置的固定 init script 从环境变量读取 JVM/JDWP 参数与可选工作目录。
 - **JDWP 调试启动**：监听 `127.0.0.1:<端口>`（默认 `5005`），供 IDEA / VS Code Remote JVM Debug 或终端 `jdb -attach 127.0.0.1:5005` 附加。
 - **快速重跑与热重载**：提供跳过编译的「快速重跑」与后台「增量编译（DevTools 热重载）」命令。
