@@ -50,8 +50,13 @@ jobs:
           mvn --version
           go vet ./...
           go test ./...
+      - name: Verify mixed Java and Kotlin main classes on a case-sensitive filesystem
+        if: runner.os == 'Linux'
+        run: go test -v -tags=integration -count=1 -timeout 10m -run '^TestMixedMavenMain$' ./cmd/...
       - name: Build launcher
         run: go build -o dist/${{ matrix.binary }} ./cmd/winc-spring-boot-go
+      - name: Verify Maven system JARs with active and inactive profiles
+        run: go test -v -tags=integration -count=1 -timeout 10m -run '^TestSystemScope$' ./cmd/...
       - name: Read plugin version
         id: plugin
         shell: bash
