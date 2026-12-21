@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Winc 插件 `h3xwave.spring-boot-go` 用于启动工作区中配置的 Maven Spring Boot 应用。
+Winc 插件 `h3xwave.spring-boot-go` 可发现并启动 Spring Boot 应用。打开 Maven 根目录即可点击「启动」，常规 Java、Kotlin 工程无需手写配置。
 
 ## 安装
 
@@ -22,9 +22,9 @@ Winc 插件 `h3xwave.spring-boot-go` 用于启动工作区中配置的 Maven Spr
 
 ## 配置应用
 
-用 Winc 打开 Maven 聚合工程根目录，创建 `.winc/spring-boot-go.json`，参考[配置示例](README.md#configure-an-application)修改模块、主类和参数。`version` 是项目配置格式号，填 `1`。根模块的 `module` 填 `"."`；示例路径相对工作区根目录。每条 JVM 或应用参数占一个 JSON 数组元素。构建前请保存改动。
+如需定制，在工作区根目录创建 `.winc/spring-boot-go.json`，参考[配置示例](README.md#configure-an-application)修改模块、主类和参数。此文件会取代自动扫描。`version` 是项目配置格式号，填 `1`。根模块的 `module` 填 `"."`；路径相对工作区根目录。每条 JVM 或应用参数占一个 JSON 数组元素。
 
-工具栏「启动」按当前文件匹配已配置的模块，或使用默认入口。入口不明确时，点击「选择应用」。选项来自配置文件，不扫描源码。
+「启动」优先匹配当前主类文件，再匹配所在模块及适用的默认入口。也可点击「选择应用」指定入口。未提供配置时，按 Maven 模块读取 Boot 插件的 `mainClass` 或 `start-class`，无声明则扫描 `src/main/java` 和 `src/main/kotlin`。仅由 Profile 启用的模块和非标准源码目录建议显式配置。
 
 「快速重跑」(`reuse`) 在普通启动后复用已校验的构建，跳过 Maven。它会检查项目源码、构建配置、Profile、输出和依赖是否与用户缓存一致。修改代码或外部输入（如工作区外的父 POM）后请重新「启动」。仅调整运行参数不必重新构建。
 

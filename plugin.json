@@ -74,7 +74,8 @@
         "save": "all",
         "when": {
           "projectFiles": [
-            ".winc/spring-boot-go.json"
+            ".winc/spring-boot-go.json",
+            "pom.xml"
           ]
         }
       },
@@ -95,7 +96,8 @@
         "save": "all",
         "when": {
           "projectFiles": [
-            ".winc/spring-boot-go.json"
+            ".winc/spring-boot-go.json",
+            "pom.xml"
           ]
         }
       },
@@ -115,7 +117,8 @@
         "save": "all",
         "when": {
           "projectFiles": [
-            ".winc/spring-boot-go.json"
+            ".winc/spring-boot-go.json",
+            "pom.xml"
           ]
         }
       },
@@ -136,7 +139,8 @@
         "save": "all",
         "when": {
           "projectFiles": [
-            ".winc/spring-boot-go.json"
+            ".winc/spring-boot-go.json",
+            "pom.xml"
           ]
         }
       }
@@ -170,7 +174,8 @@
         "icon": "winc:run",
         "when": {
           "projectFiles": [
-            ".winc/spring-boot-go.json"
+            ".winc/spring-boot-go.json",
+            "pom.xml"
           ]
         }
       },
@@ -181,7 +186,8 @@
         "icon": "winc:restart",
         "when": {
           "projectFiles": [
-            ".winc/spring-boot-go.json"
+            ".winc/spring-boot-go.json",
+            "pom.xml"
           ]
         }
       },
@@ -192,7 +198,8 @@
         "icon": "winc:configure",
         "when": {
           "projectFiles": [
-            ".winc/spring-boot-go.json"
+            ".winc/spring-boot-go.json",
+            "pom.xml"
           ]
         }
       }

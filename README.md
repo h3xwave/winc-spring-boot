@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Winc plugin `h3xwave.spring-boot-go` runs Maven Spring Boot applications configured in the workspace.
+Winc plugin `h3xwave.spring-boot-go` discovers and runs Spring Boot applications. Open a Maven root and choose **Run**. No configuration is required for conventional Java and Kotlin projects.
 
 ## Installation
 
@@ -22,7 +22,7 @@ Maintainers: `main` pushes produce test artifacts. Push a `v` tag matching the m
 
 ## Configure an application
 
-Open the Maven reactor root in Winc and create `.winc/spring-boot-go.json`. The `version` field identifies the project configuration format. Replace the module, class, paths and arguments for your project:
+For custom settings, create `.winc/spring-boot-go.json` in the workspace root. This file replaces discovery. Its `version` field identifies the configuration format. Replace the module, class, paths and arguments for your project:
 
 ```json
 {
@@ -46,7 +46,7 @@ Open the Maven reactor root in Winc and create `.winc/spring-boot-go.json`. The 
 
 Use `"module": "."` for an application in the root module. Paths in the example are relative to the workspace root. Use one JSON array element per JVM or application argument. Save edits before invoking a build.
 
-Click **Spring Boot (Go): Run** for the active file's configured module or configured default. Use **Choose application** if there is no unambiguous target. Choices come from the configuration file, not a source scan.
+**Run** prefers the active main source, then its module and a matching default. Use **Choose application** to select explicitly. Without a configuration file, the launcher follows Maven modules, looks for Boot plugin `mainClass` or `start-class`, then scans `src/main/java` and `src/main/kotlin` for Spring Boot mains. Use explicit configuration for profile-only modules or nonstandard source layouts.
 
 **Fast restart** (`reuse`) skips Maven after a successful run. It checks project sources, build settings, profiles, outputs and dependencies against a per-user snapshot. Use **Run** after edits or external changes (e.g. a parent POM outside this workspace). Runtime arguments can change without rebuilding.
 

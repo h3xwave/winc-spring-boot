@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -41,7 +42,7 @@ func (a app) sourcePaths() []string {
 
 func readSource(path string) (string, error) {
 	b, err := os.ReadFile(path)
-	if err != nil {
+	if err != nil || !bytes.Contains(b, []byte("main")) {
 		return "", err
 	}
 	// Ignore comments and literals but keep Kotlin's file-level JVM name.

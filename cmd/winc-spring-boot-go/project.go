@@ -33,29 +33,45 @@ type app struct {
 	Args             []string `json:"args"`
 }
 
+func readConfig(file string, p *project) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", file, err)
+	}
+	defer f.Close()
+
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	if err := d.Decode(p); err != nil {
+		return fmt.Errorf("parse %s: %w", file, err)
+	}
+	if err := d.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s must contain one JSON object", file)
+	}
+	if p.Version != 1 || len(p.Apps) == 0 {
+		return errors.New("launcher configuration requires version 1 and at least one app")
+	}
+	return nil
+}
+
 func readProject(root string) (*project, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	file := filepath.Join(root, filepath.FromSlash(configFile))
-	f, err := os.Open(file)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", file, err)
-	}
-	defer f.Close()
-
 	p := &project{Root: root}
-	d := json.NewDecoder(f)
-	d.DisallowUnknownFields()
-	if err := d.Decode(p); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", file, err)
-	}
-	if err := d.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%s must contain one JSON object", file)
-	}
-	if p.Version != 1 || len(p.Apps) == 0 {
-		return nil, errors.New("launcher configuration requires version 1 and at least one app")
+	file := filepath.Join(root, filepath.FromSlash(configFile))
+	// A dangling config symlink is a broken configuration, not permission to scan.
+	if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
+		p.Apps, err = discoverMaven(root)
+		if err != nil {
+			return nil, err
+		}
+		if len(p.Apps) == 0 {
+			return nil, fmt.Errorf("no Spring Boot application found; configure %s", configFile)
+		}
+	} else if err := readConfig(file, p); err != nil {
+		return nil, err
 	}
 	if st, err := os.Stat(filepath.Join(root, "pom.xml")); err != nil || !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("Maven workspace has no pom.xml: %s", root)
@@ -106,7 +122,7 @@ func (p project) selectApp(id string, file string) (app, error) {
 				return a, nil
 			}
 		}
-		return app{}, fmt.Errorf("unknown application %q; use discover for configured ids", id)
+		return app{}, fmt.Errorf("unknown application %q; use discover for available ids", id)
 	}
 	if module, found := containingModule(p.Root, file); found {
 		var matches []app
