@@ -1,0 +1,57 @@
+name: Go launcher
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/go-launcher.yml'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'plugins/spring-boot-go/**'
+      - 'tests/go_launcher_integration.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  maven-integration:
+    name: Maven integration (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            binary: winc-spring-boot-go
+          - os: windows-latest
+            binary: winc-spring-boot-go.exe
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check Maven and run Go tests
+        run: |
+          mvn --version
+          go test ./...
+      - name: Build launcher
+        run: go build -o dist/${{ matrix.binary }} ./cmd/winc-spring-boot-go
+      - name: Run real Maven reactor and Spring Boot
+        run: python tests/go_launcher_integration.py --binary dist/${{ matrix.binary }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: spring-boot-go-preview-${{ matrix.os }}
+          path: |
+            dist/${{ matrix.binary }}
+            plugins/spring-boot-go/
+          if-no-files-found: error
