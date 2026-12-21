@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strings"
 )
 
@@ -30,8 +31,9 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		fmt.Fprintln(stdout, "winc-spring-boot-go 0.1.0")
 		return nil
 	}
-	if len(args) == 0 || (args[0] != "run" && args[0] != "reuse" && args[0] != "discover" && args[0] != "debug") {
-		return errors.New("usage: winc-spring-boot-go discover|run|reuse|debug --root <workspace> [--app <id>] [--file <path>]")
+	modes := []string{"discover", "run", "reuse", "debug", "compile-reload"}
+	if len(args) == 0 || !slices.Contains(modes, args[0]) {
+		return fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
 	}
 	mode := args[0]
 	flags := flag.NewFlagSet(mode, flag.ContinueOnError)

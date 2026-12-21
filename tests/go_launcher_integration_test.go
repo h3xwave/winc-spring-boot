@@ -133,6 +133,11 @@ func TestGoLauncher(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("use run to rebuild")) {
 		t.Fatalf("accepted stale dependency: %v %s", err, out)
 	}
+	compiled := run(t, root, binary, "compile-reload", "--root", root, "--app", "app")
+	marker, err := os.ReadFile(filepath.Join(root, "lib/target/classes/samplelib/Marker.class"))
+	if err != nil || !bytes.Contains(marker, []byte("CHANGED")) || strings.Contains(compiled, "WINC_TEST_VERSION=") {
+		t.Fatalf("expected updated classes without a second launch: %v %s", err, compiled)
+	}
 }
 
 func run(t *testing.T, dir, program string, args ...string) string {

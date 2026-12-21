@@ -40,6 +40,13 @@
       "args": [
         "debug"
       ]
+    },
+    {
+      "kind": "process",
+      "command": "winc-spring-boot-go",
+      "args": [
+        "compile-reload"
+      ]
     }
   ],
   "contributes": {
@@ -197,6 +204,51 @@
             "pom.xml"
           ]
         }
+      },
+      {
+        "id": "compile-reload",
+        "title": "%command.compile%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "compile-reload",
+          "--root",
+          "${project:root}",
+          "--file=${file:path}"
+        ],
+        "cwd": "${project:root}",
+        "in": "background",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ]
+        },
+        "output": "notify"
+      },
+      {
+        "id": "compile-reload-selected",
+        "title": "%command.compile%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "compile-reload",
+          "--root",
+          "${project:root}",
+          "--app",
+          "${input:app}"
+        ],
+        "cwd": "${project:root}",
+        "in": "background",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ]
+        },
+        "output": "notify"
       }
     ],
     "dialogs": [
@@ -221,6 +273,10 @@
             {
               "title": "%command.debug%",
               "command": "h3xwave.spring-boot-go.debug-selected"
+            },
+            {
+              "title": "%command.compile%",
+              "command": "h3xwave.spring-boot-go.compile-reload-selected"
             }
           ]
         }
@@ -256,6 +312,18 @@
         "where": "toolbar",
         "title": "%command.debug%",
         "icon": "winc:debug",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot-go.compile-reload",
+        "where": "toolbar",
+        "title": "%command.compile%",
+        "icon": "winc:refresh",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",

@@ -244,6 +244,27 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if st, err := os.Stat(filepath.Join(module, "pom.xml")); err != nil || !st.Mode().IsRegular() {
 		return fmt.Errorf("application %q module has no pom.xml: %s", app.ID, module)
 	}
+	t, err := binaries(root)
+	if err != nil {
+		return err
+	}
+	m, err := newMaven(t, root, stdout, stderr)
+	if err != nil {
+		return err
+	}
+	var build, profile []string
+	if app.Module != "." {
+		build = append(build, "-pl", "./"+filepath.ToSlash(app.Module), "-am")
+	}
+	if len(app.MavenProfiles) != 0 {
+		profile = append(profile, "-P", strings.Join(app.MavenProfiles, ","))
+	}
+	build = append(build, profile...)
+	build = append(build, "compile")
+	if mode == "compile-reload" {
+		// DevTools watches class directories in the already running application.
+		return m.command(ctx, build...)
+	}
 	runDir := app.WorkingDirectory
 	if runDir == "" {
 		runDir = module
@@ -252,15 +273,6 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	}
 	if st, err := os.Stat(runDir); err != nil || !st.IsDir() {
 		return fmt.Errorf("application working directory does not exist: %s", runDir)
-	}
-
-	t, err := binaries(root)
-	if err != nil {
-		return err
-	}
-	m, err := newMaven(t, root, stdout, stderr)
-	if err != nil {
-		return err
 	}
 	temp, err := os.MkdirTemp("", "winc-spring-go-")
 	if err != nil {
@@ -286,16 +298,7 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	// lists or mixing exports from simultaneous calls.
 	export := "." + filepath.Base(temp) + ".classpath"
 	defer cleanReactorExports(root, export)
-	var build []string
-	if app.Module != "." {
-		build = append(build, "-pl", "./"+filepath.ToSlash(app.Module), "-am")
-	}
-	var profile []string
-	if len(app.MavenProfiles) != 0 {
-		profile = append(profile, "-P", strings.Join(app.MavenProfiles, ","))
-	}
-	build = append(build, profile...)
-	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
+	build = append(build, classpathGoal, "-DincludeScope=runtime",
 		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
 	if err := m.command(ctx, build...); err != nil {
 		return fmt.Errorf("Maven compile/classpath export failed: %w", err)

@@ -52,4 +52,6 @@ Use `Ctrl+Alt+R` to run or `Ctrl+Alt+D` to debug, or right-click a Java/Kotlin f
 
 **Fast restart** (`reuse`) skips Maven after a successful run. It checks project sources, build settings, profiles, outputs and dependencies against a per-user snapshot. Use **Run** after edits or external changes (e.g. a parent POM outside this workspace). Runtime arguments can change without rebuilding.
 
+**Compile for DevTools** (`compile-reload`) saves and compiles the selected module and required Maven modules. It does not launch another application. Add `spring-boot-devtools` to the running app and enable restart for automatic reloading of class directory changes.
+
 Maven compiles the reactor and exports the runtime classpath. The launcher reads the output directory and direct `system` JARs from the selected module's effective model with the same Maven profiles. `provided` and test dependencies stay out. The entry must still have matching source and bytecode. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.

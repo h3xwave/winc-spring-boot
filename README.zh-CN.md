@@ -30,4 +30,6 @@ Winc 插件 `h3xwave.spring-boot-go` 可发现并启动 Spring Boot 应用。打
 
 「快速重跑」(`reuse`) 在普通启动后复用已校验的构建，跳过 Maven。它会检查项目源码、构建配置、Profile、输出和依赖是否与用户缓存一致。修改代码或外部输入（如工作区外的父 POM）后请重新「启动」。仅调整运行参数不必重新构建。
 
+「增量编译」(`compile-reload`) 保存并编译选中模块和所需的 Maven 依赖模块，不再启动第二个应用。运行中的应用需包含 `spring-boot-devtools` 并启用重启，才能自动响应类目录变更。
+
 Maven 编译项目并导出运行时类路径。启动器用相同的 Maven Profile 获取目标模块的有效模型，读取输出目录和直接声明的 `system` JAR，不引入 `provided` 或测试依赖。启动前会校验主类源码与字节码。源码不在常规位置时，设置 `mainSource` 为相对模块目录的 Java 或 Kotlin 文件路径。
