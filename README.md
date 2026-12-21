@@ -6,12 +6,14 @@ Winc plugin `h3xwave.spring-boot-go` runs Maven Spring Boot applications configu
 
 ## Installation
 
-1. Install Winc 0.3.978 or newer on Windows or Linux. Install JDK 17 or newer and a Maven 3.x distribution. Put Java and Maven on `PATH`, or point `JAVA_HOME` and `MAVEN_HOME` to their installations (for Maven, the directory containing `bin` and `boot`).
+1. Install Winc 0.3.978+ and JDK 17+ on Windows or Linux. Use a trusted root Maven Wrapper or install Maven 3.x. Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system Maven; Windows batch files require a local path without command metacharacters.
 2. Download the ZIP for your OS and CPU from [Releases](https://github.com/h3xwave/winc-spring-boot/releases) and extract it. Choose the named package, not **Source code**. Before a release, [main builds](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain) provide temporary, signed-in downloads. To build from source, use Go 1.23+ in the repository root: `go build -o ./dist/ ./cmd/winc-spring-boot-go`.
 3. Add the absolute `dist` directory to `PATH` before opening Winc. On Linux, grant `dist/winc-spring-boot-go` execute permission if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
 4. Enable **Plugins** under **Settings → Modules** if needed. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: Maven can execute project code.
 
 Installing by Git URL alone does **not** build or install the launcher. Install the matching binary as in steps 2–3, and restart Winc when changing `PATH`. Keep the extracted directory in place.
+
+With `mvnw` or `mvnw.cmd` at the workspace root, no system Maven is required. The first build may download Maven. Windows supports spaces and apostrophes in module paths. Some Wrappers (including Apache `only-script` 3.3.4) embed their own path in single-quoted PowerShell code; use a root path without apostrophes with those scripts.
 
 Maintainers: `main` pushes produce test artifacts. Push a `v` tag matching the manifest version on the approved commit to publish tested ZIPs and `SHA256SUMS` to Releases.
 

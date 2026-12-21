@@ -21,12 +21,14 @@ const (
 
 type tools struct {
 	java, javaHome, mavenHome, classworlds string
+	wrapper                                string
+	wrapperNeedsShell                      bool
 }
 
-func binaries() (tools, error) {
-	javaName, mavenName := "java", "mvn"
+func binaries(root string) (tools, error) {
+	javaName, mavenName, wrapperName := "java", "mvn", "mvnw"
 	if runtime.GOOS == "windows" {
-		javaName, mavenName = "java.exe", "mvn.cmd"
+		javaName, mavenName, wrapperName = "java.exe", "mvn.cmd", "mvnw.cmd"
 	}
 	t := tools{javaHome: os.Getenv("JAVA_HOME")}
 	var err error
@@ -41,6 +43,20 @@ func binaries() (tools, error) {
 		}
 	} else if t.java, err = exec.LookPath(javaName); err != nil {
 		return t, fmt.Errorf("install a JDK or set JAVA_HOME: %w", err)
+	}
+	// Only an absent wrapper permits global Maven, not a broken symlink.
+	wrapper := filepath.Join(root, wrapperName)
+	if _, err := os.Lstat(wrapper); !errors.Is(err, fs.ErrNotExist) {
+		st, err := os.Stat(wrapper)
+		if err != nil {
+			return t, fmt.Errorf("inspect Maven wrapper: %w", err)
+		}
+		if !st.Mode().IsRegular() {
+			return t, fmt.Errorf("Maven wrapper is not a regular file: %s", wrapper)
+		}
+		t.wrapper = wrapper
+		t.wrapperNeedsShell = st.Mode()&0o111 == 0
+		return t, nil
 	}
 	t.mavenHome = os.Getenv("MAVEN_HOME")
 	if t.mavenHome == "" {
@@ -93,6 +109,9 @@ type maven struct {
 
 func newMaven(t tools, root string, stdout, stderr io.Writer) (maven, error) {
 	m := maven{tools: t, root: root, stdout: stdout, stderr: stderr}
+	if t.wrapper != "" {
+		return m, nil // The wrapper owns JVM and Maven option parsing.
+	}
 	jvmFile := filepath.Join(root, ".mvn", "jvm.config")
 	b, err := os.ReadFile(jvmFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -112,9 +131,73 @@ func newMaven(t tools, root string, stdout, stderr io.Writer) (maven, error) {
 	return m, nil
 }
 
-// Follow Maven 3's native launcher contract. mvn.cmd is useful to locate the
-// distribution but is not executed. Both Maven and the app get OS argv.
+func commandProcessor() string {
+	if path := os.Getenv("ComSpec"); filepath.IsAbs(path) && strings.EqualFold(filepath.Base(path), "cmd.exe") {
+		return path
+	}
+	if root := os.Getenv("SystemRoot"); filepath.IsAbs(root) {
+		return filepath.Join(root, "System32", "cmd.exe")
+	}
+	return ""
+}
+
 func (m maven) command(ctx context.Context, args ...string) error {
+	args = append([]string{"-B", "-ntp"}, args...)
+	env := m.environment()
+	var cmd *exec.Cmd
+	switch {
+	case m.wrapper == "":
+		cmd = m.bootstrap(ctx, args)
+	case runtime.GOOS == "windows":
+		// cmd parses batch arguments again, splitting even on '=' and ','.
+		// Keep the command fixed and quote each validated argument separately.
+		const unsafe = "\x00\r\n\"&|<>^%!()"
+		if strings.ContainsAny(m.root, unsafe) || strings.HasPrefix(m.root, `\\`) {
+			return fmt.Errorf("unsupported mvnw.cmd workspace path: %q", m.root)
+		}
+		if strings.Contains(m.root, "'") {
+			// cmd accepts apostrophes, but Maven's only-script 3.3.4 embeds the
+			// wrapper's own path directly in single-quoted PowerShell source.
+			script, err := os.ReadFile(m.wrapper)
+			if err != nil {
+				return err
+			}
+			text := strings.ToLower(string(script))
+			if strings.Contains(text, `'%~dp0'`) || strings.Contains(text, `'%~f0'`) {
+				return errors.New("mvnw.cmd embeds its path in single-quoted PowerShell code; use a workspace path without apostrophes")
+			}
+		}
+		for _, arg := range args {
+			if strings.ContainsAny(arg, unsafe) || strings.HasSuffix(arg, `\`) {
+				return fmt.Errorf("unsupported mvnw.cmd argument: %q", arg)
+			}
+		}
+		quoted := `"` + strings.Join(args, `" "`) + `"`
+		if len(`.\mvnw.cmd `)+len(quoted) > 8191 { // cmd silently drops oversized environment variables.
+			return errors.New("mvnw.cmd arguments exceed the cmd.exe command line limit")
+		}
+		processor := commandProcessor()
+		if processor == "" {
+			return errors.New("set ComSpec or SystemRoot to locate cmd.exe by absolute path")
+		}
+		env = append(env, "WINC_MAVEN_ARGS="+quoted)
+		cmd = exec.CommandContext(ctx, processor, "/d", "/v:off", "/c", `.\mvnw.cmd`, "%WINC_MAVEN_ARGS%")
+	case m.wrapperNeedsShell:
+		cmd = exec.CommandContext(ctx, "/bin/sh", append([]string{m.wrapper}, args...)...)
+	default:
+		cmd = exec.CommandContext(ctx, m.wrapper, args...)
+	}
+	cmd.Dir, cmd.Stdout, cmd.Stderr = m.root, m.stdout, m.stderr
+	cmd.Stdin, cmd.Env = os.Stdin, env
+	err := cmd.Run()
+	if err != nil && m.wrapper != "" {
+		return fmt.Errorf("%s: %w", m.wrapper, err)
+	}
+	return err
+}
+
+// Use the installed Maven 3 distribution without executing its shell scripts.
+func (m maven) bootstrap(ctx context.Context, args []string) *exec.Cmd {
 	all := append([]string{}, m.jvm...)
 	all = append(all, "-classpath", m.classworlds,
 		"-Dclassworlds.conf="+filepath.Join(m.mavenHome, "bin", "m2.conf"),
@@ -123,13 +206,8 @@ func (m maven) command(ctx context.Context, args ...string) error {
 		"-Dmaven.multiModuleProjectDirectory="+m.root,
 		"org.codehaus.plexus.classworlds.launcher.Launcher")
 	all = append(all, m.opts...)
-	all = append(all, "-B", "-ntp")
 	all = append(all, args...)
-	cmd := exec.CommandContext(ctx, m.java, all...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = m.root, m.stdout, m.stderr
-	cmd.Stdin = os.Stdin
-	cmd.Env = m.environment()
-	return cmd.Run()
+	return exec.CommandContext(ctx, m.java, all...)
 }
 
 func (t tools) environment() []string {
@@ -201,7 +279,7 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 		return fmt.Errorf("application working directory does not exist: %s", runDir)
 	}
 
-	t, err := binaries()
+	t, err := binaries(root)
 	if err != nil {
 		return err
 	}
