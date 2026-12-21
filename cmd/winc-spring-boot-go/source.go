@@ -16,9 +16,8 @@ const qualifiedName = identifier + `(?:\.` + identifier + `)*`
 var (
 	className    = regexp.MustCompile(`^` + qualifiedName + `$`)
 	pkgName      = regexp.MustCompile(`\bpackage\s+(` + qualifiedName + `)`)
-	fileName     = regexp.MustCompile(`@file:\s*(?:kotlin\.jvm\.)?JvmName\s*\(\s*"(` + identifier + `)"\s*\)`)
-	ignored      = regexp.MustCompile(`(?s)(` + fileName.String() + `)|/\*.*?\*/|//[^\r\n]*|""".*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
-	entryPattern = regexp.MustCompile(`\b(?:class|interface|enum|record|object)\s+(` + identifier + `)|` +
+	javaIgnored  = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\r\n]*|""".*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
+	entryPattern = regexp.MustCompile(`\b(?:class|interface|enum|record|object)\s+(` + identifier + `)((?:\s*<[^;{}]*>)?\s+extends\s+)?|` +
 		`\bstatic\b[^;{}]*?\bvoid\s+main\s*\(|` +
 		`@(?:kotlin\.jvm\.)?JvmStatic\b|\bcompanion\s+object\b|\bfun\s+main\s*\(|[{}]`)
 )
@@ -32,13 +31,19 @@ func readSource(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Ignore comments and literals but keep Kotlin's file-level JVM name.
-	return ignored.ReplaceAllString(string(b), " $1 "), nil
+	if strings.EqualFold(filepath.Ext(path), ".kt") {
+		return kotlinCode(string(b)), nil
+	}
+	return javaIgnored.ReplaceAllString(string(b), " "), nil
 }
 
 // shortcut: use a language parser if support expands beyond conventional
 // top-level classes, Kotlin file facades and companion objects.
 func mainClasses(path string, code string) []string {
+	return entryClasses(path, code, false)
+}
+
+func entryClasses(path, code string, allowInherited bool) []string {
 	var pkg, owner string
 	if m := pkgName.FindStringSubmatch(code); m != nil {
 		pkg = m[1] + "."
@@ -61,6 +66,11 @@ func mainClasses(path string, code string) []string {
 		case token[1] != "":
 			if depth == 0 {
 				owner = token[1]
+				// Only a configured Java class may defer inherited main lookup to
+				// the JVM. Extending a class is not enough for auto-discovery.
+				if allowInherited && !kotlin && token[2] != "" && strings.HasPrefix(token[0], "class") {
+					mains = append(mains, pkg+owner)
+				}
 			}
 		case token[0][0] == '@':
 			jvmStatic = true
@@ -100,7 +110,7 @@ func validateMainSource(module string, app app) error {
 		if err != nil {
 			return fmt.Errorf("read main source: %w", err)
 		}
-		if slices.Contains(mainClasses(path, code), app.MainClass) {
+		if slices.Contains(entryClasses(path, code, true), app.MainClass) {
 			return nil
 		}
 	}
