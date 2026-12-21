@@ -307,25 +307,16 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	cache, cacheErr := openReuseCache(root, t, app)
 	if mode == "reuse" {
 		if cacheErr == nil {
-			if cp, err := cache.load(app); err == nil {
+			if cp, err := cache.load(app); errors.Is(err, errRemovedResource) {
+				return err
+			} else if err == nil {
 				if err := validateMainSource(module, app); err != nil {
 					return err
 				}
 				return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
 			}
 		}
-		if cache.file != "" {
-			if err := cache.guardDeletedSources(); err != nil {
-				return err
-			}
-		}
 		return errors.New("no valid cached Maven build; use run to rebuild before reuse")
-	}
-
-	if cache.file != "" {
-		if err := cache.guardDeletedSources(); err != nil {
-			return err
-		}
 	}
 
 	// Maven's reactor resolves the workspace dependencies when compile and the
@@ -338,7 +329,11 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 		return err
 	}
 	if cacheErr == nil {
-		cacheErr = cache.beforeCompile(app, append(model.Resources, model.Source)...)
+		roots := []string{model.Source}
+		for _, resource := range model.Resources {
+			roots = append(roots, resource.Directory)
+		}
+		cacheErr = cache.beforeCompile(app, roots...)
 	}
 	runtimeCP, err := m.compileClasspath(ctx, module, export, build)
 	if err != nil {
@@ -361,10 +356,19 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if deps != "" {
 		cp += string(os.PathListSeparator) + deps
 	}
-	if cacheErr == nil {
-		cacheErr = cache.recordSources(cp)
-		if errors.Is(cacheErr, errBuildInputsChanged) {
-			return cacheErr
+	if cache.file != "" {
+		records, err := cache.readResources()
+		if err == nil {
+			err = cache.guardRemovedResources(cp, records)
+		}
+		if errors.Is(err, errRemovedResource) {
+			return err
+		}
+		if cacheErr == nil {
+			cacheErr = err
+		}
+		if cacheErr == nil {
+			cacheErr = cache.recordResources(cp, model.Resources, records)
 		}
 		if cacheErr == nil {
 			cacheErr = cache.save(t, app, cp)
@@ -440,10 +444,16 @@ func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, std
 	return nil
 }
 
+type mavenResource struct {
+	Directory  string `xml:"directory"`
+	TargetPath string `xml:"targetPath"`
+	Filtering  bool   `xml:"filtering"`
+}
+
 type effectiveProject struct {
-	Classes   string   `xml:"build>outputDirectory"`
-	Source    string   `xml:"build>sourceDirectory"`
-	Resources []string `xml:"build>resources>resource>directory"`
+	Classes   string          `xml:"build>outputDirectory"`
+	Source    string          `xml:"build>sourceDirectory"`
+	Resources []mavenResource `xml:"build>resources>resource"`
 	Deps      []struct {
 		Scope string `xml:"scope"`
 		Path  string `xml:"systemPath"`

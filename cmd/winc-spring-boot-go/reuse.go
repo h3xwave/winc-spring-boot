@@ -16,10 +16,10 @@ import (
 )
 
 type reuseCache struct {
-	file, root, inputs         string
-	modules, roots, traceRoots []string
-	before                     map[string]string
-	activationUnsupported      bool
+	file, root, inputs    string
+	modules, roots        []string
+	before                map[string]string
+	activationUnsupported bool
 }
 
 func within(root, path string) bool {
@@ -85,7 +85,7 @@ func hashFile(h hash.Hash, path string) error {
 func (c *reuseCache) buildInputs(resolvedTools tools, a app, modules *[]string) (string, error) {
 	h := sha256.New()
 	c.activationUnsupported = false
-	fmt.Fprintf(h, "v4 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, resolvedTools.java, resolvedTools.javaHome, resolvedTools.mavenHome, resolvedTools.classworlds, resolvedTools.wrapper})
+	fmt.Fprintf(h, "v5 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, resolvedTools.java, resolvedTools.javaHome, resolvedTools.mavenHome, resolvedTools.classworlds, resolvedTools.wrapper})
 	fmt.Fprintf(h, "%q\n", a.MavenProfiles)
 	for _, key := range []string{"MAVEN_ARGS", "MAVEN_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"} {
 		fmt.Fprintf(h, "%q\n", os.Getenv(key))
@@ -272,18 +272,16 @@ func (c *reuseCache) beforeCompile(a app, roots ...string) error {
 	}
 	standard := filepath.Join(module, "src", "main")
 	c.roots = []string{standard}
-	c.traceRoots = nil
 	for _, dir := range roots {
 		if dir == "" {
 			continue
 		}
-		c.traceRoots = append(c.traceRoots, filepath.Clean(dir))
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+		}
 		if !within(standard, dir) {
 			c.roots = append(c.roots, filepath.Clean(dir))
 		}
-	}
-	if len(c.traceRoots) == 0 {
-		c.traceRoots = c.roots
 	}
 	for _, dir := range c.roots {
 		digest, err := c.sourceDigest(dir, true)
@@ -343,6 +341,12 @@ func (c reuseCache) outputs(a app, cp string) (string, error) {
 			return "", errors.New("relative classpath entry")
 		}
 		st, err := os.Stat(path)
+		if err == nil && st.IsDir() {
+			path, err = filepath.EvalSymlinks(path)
+			if err != nil || path == c.root || !within(c.root, path) {
+				return "", errors.New("expected a workspace output directory")
+			}
+		}
 		if i > 0 && err == nil && st.Mode().IsRegular() && !within(c.root, path) && strings.EqualFold(filepath.Ext(path), ".jar") {
 			stamp(h, path, st)
 			continue
@@ -380,12 +384,6 @@ func (c reuseCache) outputs(a app, cp string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if st.IsDir() {
-			path, err = filepath.EvalSymlinks(path)
-			if err != nil || path == c.root || !within(c.root, path) {
-				return "", errors.New("expected a workspace output directory")
-			}
-		}
 		err = filepath.WalkDir(path, func(name string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
@@ -420,6 +418,13 @@ func (c reuseCache) load(a app) (string, error) {
 	encoded, cp, split := strings.Cut(rest, "\n")
 	if !ok || !found || !split || check != c.checksum(payload) || json.Unmarshal([]byte(encoded), &c.roots) != nil || len(c.roots) == 0 {
 		return "", errors.New("stale or damaged classpath cache")
+	}
+	records, err := c.readResources()
+	if err != nil {
+		return "", err
+	}
+	if err := c.guardRemovedResources(cp, records); err != nil {
+		return "", err
 	}
 	c.before = nil
 	got, err := c.outputs(a, cp)
@@ -462,129 +467,4 @@ func writeCache(path, data string) error {
 		return closeErr
 	}
 	return os.Rename(f.Name(), path)
-}
-
-var errBuildInputsChanged = errors.New("source or resource inputs changed during build; run Maven clean separately, then run again")
-
-type sourceRecord struct {
-	Output string
-	Roots  map[string][]string
-}
-
-func (c reuseCache) sourceNames(dir string) ([]string, error) {
-	resolved, err := filepath.EvalSymlinks(dir)
-	if errors.Is(err, fs.ErrNotExist) && dir != c.root && within(c.root, dir) {
-		return nil, nil
-	}
-	if err != nil || resolved != dir || dir == c.root || !within(c.root, dir) {
-		return nil, errors.New("cannot verify source directory")
-	}
-	var names []string
-	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		names = append(names, path)
-		return nil
-	})
-	return names, err
-}
-
-func (c reuseCache) guardDeletedSources() error {
-	path := c.file + ".sources"
-	recover := func() error {
-		return fmt.Errorf("cannot read the previous Maven source inventory; run Maven clean separately, then remove only the invalid inventory %q and run again", path)
-	}
-	st, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 16<<20 {
-		return recover()
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return recover()
-	}
-	var records []sourceRecord
-	if err := json.Unmarshal(b, &records); err != nil {
-		return recover()
-	}
-	for _, record := range records {
-		output, err := filepath.EvalSymlinks(record.Output)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // Maven clean or manual removal cleared the old output.
-		}
-		if err != nil || output != record.Output || output == c.root || !within(c.root, output) {
-			return errors.New("cannot verify the previous Maven output directory")
-		}
-		entries, err := os.ReadDir(output)
-		if err != nil {
-			return err
-		}
-		if len(entries) == 0 {
-			continue
-		}
-		for root, old := range record.Roots {
-			names, err := c.sourceNames(root)
-			if err != nil {
-				return err
-			}
-			present := make(map[string]bool, len(names))
-			for _, name := range names {
-				present[name] = true
-			}
-			for _, name := range old {
-				if !present[name] {
-					return errors.New("a source or resource was removed and the previous Maven output still exists; run Maven clean separately, then run again")
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func (c reuseCache) recordSources(cp string) error {
-	var records []sourceRecord
-	for i, output := range filepath.SplitList(cp) {
-		if !within(c.root, output) || output == c.root {
-			continue
-		}
-		dirs := c.traceRoots
-		if i > 0 {
-			if filepath.Base(filepath.Dir(output)) != "target" || filepath.Base(output) != "classes" {
-				continue
-			}
-			src, err := c.siblingInputs(filepath.Dir(filepath.Dir(output)))
-			if err != nil {
-				continue // Not a supported reactor input layout.
-			}
-			dirs = []string{src}
-		}
-		record := sourceRecord{Output: filepath.Clean(output), Roots: make(map[string][]string)}
-		for _, dir := range dirs {
-			names, err := c.sourceNames(dir)
-			if err != nil {
-				return err
-			}
-			digestPath := dir
-			if i == 0 && within(c.roots[0], dir) {
-				digestPath = c.roots[0]
-			}
-			digest, err := c.sourceDigest(digestPath, i == 0)
-			if err != nil || c.before[digestPath] != digest {
-				return errBuildInputsChanged
-			}
-			record.Roots[dir] = names
-		}
-		records = append(records, record)
-	}
-	data, err := json.Marshal(records)
-	if err != nil {
-		return err
-	}
-	if len(data) > 16<<20 {
-		return errors.New("source inventory is too large to verify")
-	}
-	return writeCache(c.file+".sources", string(data))
 }

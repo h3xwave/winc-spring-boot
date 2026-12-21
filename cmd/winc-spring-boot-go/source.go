@@ -154,10 +154,54 @@ var (
 	javaTokens      = regexp.MustCompile(javaDeclaration + `|\bvoid\s+main\s*\(|[;(){}]`)
 	// Accept both array declarator positions and varargs, but require exactly
 	// one String-array parameter. A type parameter list belongs to the prefix.
-	javaMain      = regexp.MustCompile(`^void\s+main\s*\(\s*(?:final\s+)?(?:java\s*\.\s*lang\s*\.\s*)?String(?:\s*(\[\s*\]|\.\.\.)\s*|\s+)` + identifier + `\s*(\[\s*\])?\s*\)`)
-	javaModifiers = regexp.MustCompile(`\b(public|static|private)\b`)
-	javaExtends   = regexp.MustCompile(`^(?:\s*<[^;{}]*>)?\s+extends\b`)
+	javaMainArg         = regexp.MustCompile(`^\s*(?:final\s+)?(?:java\s*\.\s*lang\s*\.\s*)?String(?:\s*(\[\s*\]|\.\.\.)\s*|\s+)` + identifier + `\s*(\[\s*\])?\s*$`)
+	javaParamAnnotation = regexp.MustCompile(`^@\s*` + identifier + `(?:\s*\.\s*` + identifier + `)*\s*`)
+	javaModifiers       = regexp.MustCompile(`\b(public|static|private)\b`)
+	javaExtends         = regexp.MustCompile(`^(?:\s*<[^;{}]*>)?\s+extends\b`)
 )
+
+// s starts immediately after main's opening parenthesis. Comments and
+// literals have already been stripped, so annotation values only need
+// balanced parentheses, not a second Java lexer.
+func javaMainParameter(s string) bool {
+	var parameter strings.Builder
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case ')':
+			m := javaMainArg.FindStringSubmatch(parameter.String())
+			return m != nil && (m[1] != "") != (m[2] != "")
+		case '@':
+			name := javaParamAnnotation.FindStringIndex(s[i:])
+			if name == nil {
+				return false
+			}
+			i += name[1]
+			if i < len(s) && s[i] == '(' {
+				depth := 1
+				for i++; i < len(s) && depth != 0; i++ {
+					switch s[i] {
+					case '(':
+						depth++
+					case ')':
+						depth--
+					case ';':
+						return false
+					}
+				}
+				if depth != 0 {
+					return false
+				}
+			}
+			parameter.WriteByte(' ')
+		case ';', '{', '}', '(', ',':
+			return false
+		default:
+			parameter.WriteByte(s[i])
+			i++
+		}
+	}
+	return false
+}
 
 // Track top-level owners and their direct members, not an entire compilation
 // unit's Spring marker. This is a conventional-entry check, not a Java parser.
@@ -217,8 +261,7 @@ func javaEntries(code string, inherited, springOnly bool) []string {
 				continue
 			}
 			if depth == 1 && parens == 0 && owner != "" {
-				sig := javaMain.FindStringSubmatch(code[start:])
-				if sig != nil && (sig[1] != "") != (sig[2] != "") {
+				if javaMainParameter(code[end:]) {
 					var public, static, private bool
 					for _, mod := range javaModifiers.FindAllString(code[member:start], -1) {
 						public = public || mod == "public"

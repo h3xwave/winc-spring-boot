@@ -235,3 +235,33 @@ func TestUnconfiguredActiveMainDoesNotFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestAnnotatedJavaMain(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name, method string
+		valid        bool
+	}{
+		{"parameter", "public static void main(@Deprecated String[] args)", true},
+		{"generic varargs", "public static <T> void main(@Deprecated final java.lang.String @TypeUse ... args)", true},
+		{"annotated dimension", "public static void main(String @TypeUse(values={@Nested(1), @Nested(2)}) [] args)", true},
+		{"post-name dimension", "public static void main(java.lang.@TypeUse String args @TypeUse [])", true},
+		{"wrong type", "public static void main(@Deprecated int ignored)", false},
+		{"instance", "public void main(@Deprecated String[] args)", false},
+		{"extra parameter", "public static void main(@Deprecated String[] args, Object extra)", false},
+		{"multidimensional", "public static void main(String @TypeUse [] args @TypeUse [])", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const path = "src/main/java/demo/App.java"
+			source := "package demo; @SpringBootApplication class App { " + tc.method + " {} }"
+			entryFile(t, root, path, source)
+			if err := validateMainSource(root, app{MainClass: "demo.App"}); (err == nil) != tc.valid {
+				t.Errorf("configured main: got %v, valid=%v", err, tc.valid)
+			}
+			found, err := discoverModule(root, ".", "")
+			if err != nil || (len(found) == 1 && found[0].MainClass == "demo.App") != tc.valid {
+				t.Errorf("discover: got %v, %v, valid=%v", found, err, tc.valid)
+			}
+		})
+	}
+}

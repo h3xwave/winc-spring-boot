@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -280,7 +281,7 @@ func TestReuseProfileActivationInputs(t *testing.T) {
 	}
 }
 
-func TestRemovedInputRequiresOutputClear(t *testing.T) {
+func TestRemovedCopiedResourceRequiresCurrentOutputClear(t *testing.T) {
 	m, a, cp := reuseFixture(t)
 	source := filepath.Join(m.root, "lib/src/main/resources/removed.txt")
 	classes := filepath.SplitList(cp)[2]
@@ -293,8 +294,12 @@ func TestRemovedInputRequiresOutputClear(t *testing.T) {
 	if err = c.beforeCompile(a); err != nil {
 		t.Fatal(err)
 	}
-	if err = c.recordSources(cp); err != nil {
+	if err = c.recordResources(cp, nil, make(resourceReceipts)); err != nil {
 		t.Fatal(err)
+	}
+	records, err := c.readResources()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("expected sibling resource receipt despite any short temp alias: %v %v", records, err)
 	}
 	if err = os.Remove(source); err != nil {
 		t.Fatal(err)
@@ -304,8 +309,12 @@ func TestRemovedInputRequiresOutputClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = fresh.guardDeletedSources(); err == nil || !strings.Contains(err.Error(), "Maven clean separately") {
+	if err = fresh.guardRemovedResources(cp, records); err == nil || !strings.Contains(err.Error(), "Maven clean separately") {
 		t.Fatalf("deletion provenance was lost with cache-key change: %v", err)
+	}
+	unrelated := strings.Join(filepath.SplitList(cp)[:2], string(os.PathListSeparator))
+	if err := fresh.guardRemovedResources(unrelated, records); err != nil {
+		t.Fatalf("inactive old output must not block an independent profile: %v", err)
 	}
 	if _, err = os.Stat(filepath.Join(classes, "removed.txt")); err != nil {
 		t.Fatal("preflight must not remove old Maven output", err)
@@ -313,7 +322,45 @@ func TestRemovedInputRequiresOutputClear(t *testing.T) {
 	if err = os.RemoveAll(classes); err != nil {
 		t.Fatal(err)
 	}
-	if err = fresh.guardDeletedSources(); err != nil {
+	if err = fresh.guardRemovedResources(cp, records); err != nil {
 		t.Fatalf("Maven output explicitly cleared: %v", err)
+	}
+}
+
+func TestResourceReceiptsOnlyForCopiedAgreedContent(t *testing.T) {
+	m, a, cp := reuseFixture(t)
+	dir := filepath.Join(m.root, a.Module, "extra resources")
+	output := filepath.SplitList(cp)[0]
+	excluded := filepath.Join(dir, "README.md")
+	copied := filepath.Join(dir, "actual.txt")
+	putReuseFile(t, excluded, "documentation")
+	putReuseFile(t, copied, "shipped")
+	putReuseFile(t, filepath.Join(output, "nested", "actual.txt"), "shipped")
+	c, err := openReuseCache(m.root, m.tools, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.recordResources(cp, []mavenResource{{Directory: dir, TargetPath: "nested"}}, make(resourceReceipts)); err != nil {
+		t.Fatal(err)
+	}
+	records, err := c.readResources()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("expected one output receipt: %v %v", records, err)
+	}
+	if err := os.Remove(excluded); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.guardRemovedResources(cp, records); err != nil {
+		t.Fatalf("must not block an excluded resource with no copied artifact: %v", err)
+	}
+	if err := os.Remove(copied); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.guardRemovedResources(cp, records); !errors.Is(err, errRemovedResource) {
+		t.Fatalf("missing nested copied resource must be detected: %v", err)
+	}
+	putReuseFile(t, filepath.Join(output, "nested", "actual.txt"), "replaced")
+	if err := c.guardRemovedResources(cp, records); err != nil {
+		t.Fatalf("a different artifact must not block the current build: %v", err)
 	}
 }

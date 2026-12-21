@@ -152,6 +152,15 @@ func TestGoLauncher(t *testing.T) {
 	if err != nil || !bytes.Contains(marker, []byte("CHANGED")) || strings.Contains(compiled, "WINC_TEST_VERSION=") {
 		t.Fatalf("expected updated classes without a second launch: %v %s", err, compiled)
 	}
+	// An explicitly excluded file has never been copied to the active classpath.
+	if _, err := os.Stat(filepath.Join(root, "app space/target/custom classes/README.md")); !os.IsNotExist(err) {
+		t.Fatalf("fixture excluded resource unexpectedly copied: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, "app space/extra resources/README.md")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, binary, "run", "--root", root, "--app", "app")
+
 	// An ordinary Maven compile does not remove orphaned copied resources.
 	const removedResource = "app space/extra resources/discard.txt"
 	if err := os.Remove(filepath.Join(root, removedResource)); err != nil {
@@ -169,6 +178,30 @@ func TestGoLauncher(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "app space/target/custom classes/discard.txt")); err != nil {
 		t.Fatalf("launcher should not delete the stale output on behalf of the user: %v", err)
+	}
+	// A Maven profile with an independent classes directory is not affected.
+	cfg := filepath.Join(root, ".winc/spring-boot-go.json")
+	original, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod := bytes.Replace(original, []byte(`"mavenProfiles": []`), []byte(`"mavenProfiles": ["independent-output"]`), 1)
+	if bytes.Equal(prod, original) {
+		t.Fatal("fixture config has no default Maven profile marker")
+	}
+	if err := os.WriteFile(cfg, prod, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, binary, "run", "--root", root, "--app", "app")
+	if _, err := os.Stat(filepath.Join(root, "app space/target/prod classes/demo/App.class")); err != nil {
+		t.Fatalf("profile did not use its independent output: %v", err)
+	}
+	if err := os.WriteFile(cfg, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(binary, "run", "--root", root, "--app", "app").CombinedOutput(); err == nil ||
+		!bytes.Contains(out, []byte("Maven clean separately")) {
+		t.Fatalf("switching back must keep the stale original output receipt: %v %s", err, out)
 	}
 	// Simulate the user explicitly clearing the Maven output directory.
 	if err := os.RemoveAll(filepath.Join(root, "app space/target")); err != nil {
@@ -305,9 +338,11 @@ func createProject(t *testing.T, root string) {
 	}
 	write(t, root, "app space/pom.xml", project+parent+`
       <artifactId>app</artifactId>
-      <build><outputDirectory>${project.build.directory}/custom classes</outputDirectory>
+      <properties><fixture.output>custom classes</fixture.output></properties>
+      <build><outputDirectory>${project.build.directory}/${fixture.output}</outputDirectory>
         <sourceDirectory>${project.basedir}/custom java</sourceDirectory>
-        <resources><resource><directory>${project.basedir}/extra resources</directory></resource></resources>
+        <resources><resource><directory>${project.basedir}/extra resources</directory>
+          <excludes><exclude>README.md</exclude></excludes></resource></resources>
       </build>
       <dependencies>
         <dependency><groupId>org.springframework.boot</groupId>
@@ -319,10 +354,13 @@ func createProject(t *testing.T, root string) {
         <name>env.WINC_FIXTURE_PROFILE</name><value>on</value>
       </property></activation><dependencies><dependency>
         <groupId>org.apache.commons</groupId><artifactId>commons-lang3</artifactId><version>3.12.0</version>
-      </dependency></dependencies></profile></profiles></project>`)
+      </dependency></dependencies></profile>
+      <profile><id>independent-output</id><properties><fixture.output>prod classes</fixture.output></properties></profile>
+      </profiles></project>`)
 	writeMarker(t, root, "OLD")
 	write(t, root, "app space/extra resources/message.txt", "OLD")
 	write(t, root, "app space/extra resources/discard.txt", "removed in test")
+	write(t, root, "app space/extra resources/README.md", "excluded documentation")
 	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper {}")
 	write(t, root, appSource, `package demo;
 
