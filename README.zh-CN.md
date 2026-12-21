@@ -26,4 +26,4 @@ Winc 插件 `h3xwave.spring-boot-go` 用于启动工作区中配置的 Maven Spr
 
 工具栏「启动」按当前文件匹配已配置的模块，或使用默认入口。入口不明确时，点击「选择应用」。选项来自配置文件，不扫描源码。
 
-每次启动均通过 Java 引导已安装的 Maven 3.x，编译项目、导出运行时类路径并查询构建输出目录，再直接启动 Java 应用。运行时类路径包含标准 compile/runtime 依赖，不包含 `system`、`provided` 或测试依赖。
+Maven 编译项目并导出运行时类路径。启动器用相同的 Maven Profile 获取目标模块的有效模型，读取输出目录和直接声明的 `system` JAR，不引入 `provided` 或测试依赖。启动前会校验主类源码与字节码。源码不在常规位置时，设置 `mainSource` 为相对模块目录的 Java 或 Kotlin 文件路径。
