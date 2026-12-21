@@ -34,3 +34,5 @@ Use `"module": "."` for an application in the root module. Paths in the example 
 Click **Spring Boot (Go): Run** for the active file's configured module or configured default. Use **Choose application** to launch a particular configured entry if there is no unambiguous target. The choices are read from this file; the launcher does not scan source files for applications in this preview.
 
 Only Maven compile and direct application launch are included. The launcher uses the installed Maven 3.x Java bootstrap, not `mvnw`, `mvn.cmd`, `mvnd`, or a shell. Gradle, debugging, fast rerun, importing legacy settings, and other platforms are outside this preview.
+
+The preview builds the standard Maven compile/runtime classpath. It does not include Maven `system`-scope JARs; if your application requires them, keep using the legacy launcher. It does not add `provided` or test dependencies to the runtime classpath. It still invokes Maven to compile, export the classpath and query the build output directory; it does not replace an IDE’s incremental project model.
