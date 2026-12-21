@@ -146,6 +146,11 @@ func TestGoLauncher(t *testing.T) {
 	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper {}")
 	writeMarker(t, root, "CHANGED")
 	rejectReuse("reactor dependency")
+	compiled := run(t, root, binary, "compile-reload", "--root", root, "--app", "app")
+	marker, err := os.ReadFile(filepath.Join(root, "lib/target/classes/samplelib/Marker.class"))
+	if err != nil || !bytes.Contains(marker, []byte("CHANGED")) || strings.Contains(compiled, "WINC_TEST_VERSION=") {
+		t.Fatalf("expected updated classes without a second launch: %v %s", err, compiled)
+	}
 }
 
 func run(t *testing.T, dir, program string, args ...string) string {

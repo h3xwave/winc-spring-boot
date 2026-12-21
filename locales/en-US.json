@@ -7,5 +7,6 @@
   "command.reuse": "Fast restart",
   "setting.debugPort": "JDWP port (loopback)",
   "setting.debugSuspend": "Wait for debugger",
-  "command.debug": "Debug (JDWP)"
+  "command.debug": "Debug (JDWP)",
+  "command.compile": "Compile for DevTools"
 }

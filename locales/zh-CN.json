@@ -7,5 +7,6 @@
   "command.reuse": "快速重跑",
   "setting.debugPort": "JDWP 调试端口（仅本机）",
   "setting.debugSuspend": "等待调试器附加",
-  "command.debug": "调试启动（JDWP）"
+  "command.debug": "调试启动（JDWP）",
+  "command.compile": "增量编译（DevTools）"
 }
