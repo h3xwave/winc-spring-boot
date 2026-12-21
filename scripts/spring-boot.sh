@@ -282,7 +282,7 @@ resolve_java() {
 
 resolve_maven() {
   if [ "${SB_USE_WRAPPER:-true}" = "true" ] && [ -f "$PROJECT_ROOT/mvnw" ]; then
-    if [ -x "$PROJECT_ROOT/mvnw" ]; then printf '%s\n' "$PROJECT_ROOT/mvnw"; else printf 'sh %s\n' "$PROJECT_ROOT/mvnw"; fi
+    printf '%s\n' "$PROJECT_ROOT/mvnw"
     return 0
   fi
   _pref="${SB_MAVEN_CMD:-auto}"
@@ -291,6 +291,13 @@ resolve_maven() {
     [ "$_pref" = "mvnd" ] && fail "mvnd not found in PATH." 2
   fi
   command -v mvn || fail "mvn not found in PATH." 2
+}
+
+exec_maven() {
+  if [ "$1" = "$PROJECT_ROOT/mvnw" ] && [ ! -x "$1" ]; then
+    set -- sh "$@"
+  fi
+  exec "$@"
 }
 
 resolve_gradle() {
@@ -441,7 +448,7 @@ if [ "$ACTION" = "compile-reload" ]; then
     [ "$MODULE_REL" != "." ] && set -- -pl "$MODULE_REL" -am
     set -- "$@" compile -DskipTests
     [ -n "$BUILD_PROFILES" ] && set -- "$@" "-P$BUILD_PROFILES"
-    $MVN "$@"
+    (exec_maven "$MVN" "$@")
     printf 'Incremental compile finished: %s\n' "$MODULE_REL"
   else
     GRADLE=$(resolve_gradle)
@@ -468,7 +475,7 @@ if [ "$BUILD_TOOL" = "maven" ]; then
     [ -n "$ALL_JVM" ] && set -- "$@" "-Dspring-boot.run.jvmArguments=$ALL_JVM"
     [ -n "$APP_ARGS" ] && set -- "$@" "-Dspring-boot.run.arguments=$APP_ARGS"
     [ -n "$BUILD_PROFILES" ] && set -- "$@" "-P$BUILD_PROFILES"
-    exec $MVN "$@"
+    exec_maven "$MVN" "$@"
   fi
 
   JAVA=$(resolve_java)
@@ -504,7 +511,7 @@ if [ "$BUILD_TOOL" = "maven" ]; then
         -DoutputEncoding=UTF-8
     fi
     [ -n "$BUILD_PROFILES" ] && set -- "$@" "-P$BUILD_PROFILES"
-    $MVN "$@"
+    (exec_maven "$MVN" "$@")
     if [ "$NEED_SYS_CP" = "1" ]; then
       set --
       [ "$MODULE_REL" != "." ] && set -- -pl "$MODULE_REL" -am
@@ -515,7 +522,7 @@ if [ "$BUILD_TOOL" = "maven" ]; then
         -Dmdep.regenerateFile=true \
         -DoutputEncoding=UTF-8
       [ -n "$BUILD_PROFILES" ] && set -- "$@" "-P$BUILD_PROFILES"
-      $MVN "$@"
+      (exec_maven "$MVN" "$@")
     fi
   fi
 
