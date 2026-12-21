@@ -30,7 +30,8 @@ func isSource(path string) bool {
 
 func readSource(path string) (string, error) {
 	b, err := os.ReadFile(path)
-	if err != nil || !bytes.Contains(b, []byte("main")) {
+	// A configured Java subclass can inherit main without naming it here.
+	if err != nil || (!bytes.Contains(b, []byte("main")) && !bytes.Contains(b, []byte("extends"))) {
 		return "", err
 	}
 	// Ignore comments and literals but keep Kotlin's file-level JVM name.
