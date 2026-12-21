@@ -32,7 +32,8 @@ func (a app) sourcePaths() []string {
 var (
 	facadeName = regexp.MustCompile(`(?m)^\s*@file:\s*(?:kotlin\.jvm\.)?JvmName\s*\(\s*"([\pL_$][\pL\pN_$]*)"\s*\)`)
 	kotlinPkg  = regexp.MustCompile(`(?m)^\s*package\s+([\pL\pN_$.]+)`)
-	kotlinMain = regexp.MustCompile(`\bfun\s+main\s*\(`)
+	kotlinMain = regexp.MustCompile(`\bfun\s+main\s*\(|[{}]`)
+	ignored    = regexp.MustCompile(`(?s)(` + facadeName.String() + `)|/\*.*?\*/|//[^\r\n]*|""".*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
 )
 
 func activeFacade(module, file string) (string, error) {
@@ -50,11 +51,28 @@ func activeFacade(module, file string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if name := facadeName.FindSubmatch(data); name != nil && kotlinMain.Match(data) {
-			if pkg := kotlinPkg.FindSubmatch(data); pkg != nil {
-				return string(pkg[1]) + "." + string(name[1]), nil
+		// Only a real top-level main belongs to a file facade. Examples in
+		// documentation and methods inside a class must not override the path.
+		code := ignored.ReplaceAllString(string(data), " $1 ")
+		name := facadeName.FindStringSubmatch(code)
+		if name == nil {
+			return "", nil
+		}
+		depth := 0
+		for _, token := range kotlinMain.FindAllString(code, -1) {
+			switch token {
+			case "{":
+				depth++
+			case "}":
+				depth--
+			default:
+				if depth == 0 {
+					if pkg := kotlinPkg.FindStringSubmatch(code); pkg != nil {
+						return pkg[1] + "." + name[1], nil
+					}
+					return name[1], nil
+				}
 			}
-			return string(name[1]), nil
 		}
 	}
 	return "", nil

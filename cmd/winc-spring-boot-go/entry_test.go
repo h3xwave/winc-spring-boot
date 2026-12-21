@@ -47,6 +47,9 @@ func TestKotlinFacadeSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(file, []byte(`// @file:JvmName("IgnoreMe")
+/* Previous name:
+@file:JvmName("EntryKt")
+*/
 @file:JvmName("Application")
 package two
 fun main() {}`), 0o600); err != nil {
@@ -64,5 +67,14 @@ fun main() {}`), 0o600); err != nil {
 	p.Apps[1].MainClass = "two.Different"
 	if _, err := p.selectApp("", file); err == nil {
 		t.Fatal("unconfigured named main silently started the module default")
+	}
+	if err := os.WriteFile(file, []byte(`@file:JvmName("Different")
+package two
+val sample = """fun main() {}"""
+class Example { fun main() {} }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := p.selectApp("", file); err != nil || a.ID != "other" {
+		t.Fatalf("string or member method mistaken for a file facade: %v %v", a, err)
 	}
 }
