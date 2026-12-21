@@ -1170,7 +1170,7 @@ if ($Target.BuildTool -eq 'maven') {
     if ($needCp -or $needSysCp) {
         [IO.File]::WriteAllText($marker, (Get-ClasspathSnapshot), $Utf8NoBom)
     }
-    $sysDeps = if (Test-Path -LiteralPath $sysCpFile -PathType Leaf) {
+    $sysDeps = if ($hasSystemScope) {
         [IO.File]::ReadAllText($sysCpFile, [Text.Encoding]::UTF8).TrimEnd([char[]]@(13, 10))
     } else {
         ''

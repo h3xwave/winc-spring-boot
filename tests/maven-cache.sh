@@ -34,3 +34,10 @@ if SB_USE_WRAPPER=false sh "$script" reuse "$root"; then exit 1; fi
 if SB_MAVEN_CMD=mvnd sh "$script" reuse "$root"; then exit 1; fi
 if SB_BUILD_PROFILES=broken sh "$script" run "$root"; then exit 1; fi
 if sh "$script" reuse "$root"; then exit 1; fi
+
+# Removing the last system dependency must also remove it from the JVM classpath.
+printf '<project/>\n' >pom.xml
+printf 'obsolete.jar' >target/winc-spring-boot-sys-cp.txt
+printf '#!/bin/sh\ncase $CLASSPATH in *obsolete.jar*) exit 1;; esac\n' >jdk/bin/java
+sh "$script" run "$root"
+sh "$script" reuse "$root"

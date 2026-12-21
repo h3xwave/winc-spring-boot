@@ -551,7 +551,7 @@ if [ "$BUILD_TOOL" = "maven" ]; then
   done
   if [ "$NEED_CP$NEED_SYS_CP" != 00 ]; then cache_inputs > "$MARKER"; fi
   SYS_DEPS=""
-  [ -f "$SYS_CP_FILE" ] && SYS_DEPS=$(tr -d '\r\n' < "$SYS_CP_FILE")
+  [ "$HAS_SYSTEM_SCOPE" = 1 ] && SYS_DEPS=$(tr -d '\r\n' < "$SYS_CP_FILE")
   CLASSPATH="$CLASSES_DIR"
   [ -n "$DEPS" ] && CLASSPATH="$CLASSPATH:$DEPS"
   [ -n "$SYS_DEPS" ] && CLASSPATH="$CLASSPATH:$SYS_DEPS"
