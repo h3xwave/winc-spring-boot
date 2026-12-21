@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func putReuseFile(t *testing.T, path, content string) {
@@ -95,11 +96,15 @@ func TestReuseRequiresMatchingBuild(t *testing.T) {
 			case "MAVEN_OPTS", "MAVEN_ARGS":
 				t.Setenv(change, "-Dchanged=true")
 			case "JDK":
-				putReuseFile(t, m.java, "edit")
+				putReuseFile(t, m.java, "updated executable")
 			case "settings":
 				putReuseFile(t, filepath.Join(m.mavenHome, ".m2", "settings.xml"), "settings")
 			case "jar":
 				putReuseFile(t, paths[1], "edit")
+				later := time.Now().Add(time.Minute)
+				if err := os.Chtimes(paths[1], later, later); err != nil {
+					t.Fatal(err)
+				}
 			case "removed jar", "removed class":
 				path := paths[1]
 				if change == "removed class" {
@@ -142,5 +147,43 @@ func TestReuseRejectsUntrustedOrUnstableBuild(t *testing.T) {
 	t.Setenv("HOME", m.root) // macOS uses $HOME/Library/Caches, not XDG_CACHE_HOME.
 	if _, err := m.reuseCache(a); err == nil {
 		t.Fatal("trusted a cache inside the workspace")
+	}
+}
+
+func TestReuseInputScope(t *testing.T) {
+	m, a, cp := reuseFixture(t)
+	c, err := m.reuseCache(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(c.root, a.Module, "custom resources")
+	if err := c.save(m, a, cp, dir); err != nil {
+		t.Fatal(err)
+	}
+	putReuseFile(t, filepath.Join(c.root, "unrelated/src/main/java/Large.java"), "outside this classpath")
+	fresh, err := m.reuseCache(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fresh.load(a); err != nil {
+		t.Fatalf("unrelated input invalidated cache: %v", err)
+	}
+	putReuseFile(t, filepath.Join(dir, "new.txt"), "new resource")
+	if _, err := fresh.load(a); err == nil {
+		t.Fatal("accepted new resource in previously absent directory")
+	}
+	for _, bad := range []string{c.root, t.TempDir(), "relative"} {
+		if err := c.save(m, a, cp, bad); err == nil {
+			t.Fatalf("cached unbounded input %q", bad)
+		}
+	}
+	putReuseFile(t, filepath.Join(c.root, "lib/pom.xml"), `<project><build><resources><resource><directory>extra</directory></resource></resources></build></project>`)
+	if _, err := c.siblingInputs(filepath.Join(c.root, "lib")); err == nil {
+		t.Fatal("unverified sibling resource layout was accepted")
+	}
+	putReuseFile(t, filepath.Join(c.root, "lib/pom.xml"), `<project><parent/></project>`)
+	putReuseFile(t, filepath.Join(c.root, "pom.xml"), `<project><build><sourceDirectory>custom</sourceDirectory></build></project>`)
+	if _, err := c.siblingInputs(filepath.Join(c.root, "lib")); err == nil {
+		t.Fatal("unverified inherited source layout was accepted")
 	}
 }

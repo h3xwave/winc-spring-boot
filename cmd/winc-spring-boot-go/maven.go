@@ -137,6 +137,16 @@ func newMaven(t tools, root string, stdout, stderr io.Writer) (maven, error) {
 	return m, nil
 }
 
+func commandProcessor() string {
+	if path := os.Getenv("ComSpec"); filepath.IsAbs(path) && strings.EqualFold(filepath.Base(path), "cmd.exe") {
+		return path
+	}
+	if root := os.Getenv("SystemRoot"); filepath.IsAbs(root) {
+		return filepath.Join(root, "System32", "cmd.exe")
+	}
+	return ""
+}
+
 func (m maven) command(ctx context.Context, args ...string) error {
 	args = append([]string{"-B", "-ntp"}, args...)
 	env := m.environment()
@@ -147,9 +157,21 @@ func (m maven) command(ctx context.Context, args ...string) error {
 	case runtime.GOOS == "windows":
 		// cmd parses batch arguments again, splitting even on '=' and ','.
 		// Keep the command fixed and quote each validated argument separately.
-		const unsafe = "\x00\r\n\"'&|<>^%!()"
+		const unsafe = "\x00\r\n\"&|<>^%!()"
 		if strings.ContainsAny(m.root, unsafe) || strings.HasPrefix(m.root, `\\`) {
 			return fmt.Errorf("unsupported mvnw.cmd workspace path: %q", m.root)
+		}
+		if strings.Contains(m.root, "'") {
+			// cmd accepts apostrophes, but Maven's only-script 3.3.4 embeds the
+			// wrapper's own path directly in single-quoted PowerShell source.
+			script, err := os.ReadFile(m.wrapper)
+			if err != nil {
+				return err
+			}
+			text := strings.ToLower(string(script))
+			if strings.Contains(text, `'%~dp0'`) || strings.Contains(text, `'%~f0'`) {
+				return errors.New("mvnw.cmd embeds its path in single-quoted PowerShell code; use a workspace path without apostrophes")
+			}
 		}
 		for _, arg := range args {
 			if strings.ContainsAny(arg, unsafe) || strings.HasSuffix(arg, `\`) {
@@ -160,9 +182,12 @@ func (m maven) command(ctx context.Context, args ...string) error {
 		if len(`.\mvnw.cmd `)+len(quoted) > 8191 { // cmd silently drops oversized environment variables.
 			return errors.New("mvnw.cmd arguments exceed the cmd.exe command line limit")
 		}
+		processor := commandProcessor()
+		if processor == "" {
+			return errors.New("set ComSpec or SystemRoot to locate cmd.exe by absolute path")
+		}
 		env = append(env, "WINC_MAVEN_ARGS="+quoted)
-		cmd = exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"),
-			"/d", "/v:off", "/c", `.\mvnw.cmd`, "%WINC_MAVEN_ARGS%")
+		cmd = exec.CommandContext(ctx, processor, "/d", "/v:off", "/c", `.\mvnw.cmd`, "%WINC_MAVEN_ARGS%")
 	case m.wrapperNeedsShell:
 		cmd = exec.CommandContext(ctx, "/bin/sh", append([]string{m.wrapper}, args...)...)
 	default:
@@ -329,7 +354,11 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if err := os.Remove(outputFile); err != nil {
 		return fmt.Errorf("remove Maven project export: %w", err)
 	}
-	classes, deps, err := mavenClasspath(b, runtimeCP)
+	var model effectiveProject
+	if err := xml.Unmarshal(b, &model); err != nil {
+		return fmt.Errorf("parse Maven project: %w", err)
+	}
+	classes, deps, err := model.classpath(runtimeCP)
 	if err != nil {
 		return err
 	}
@@ -346,8 +375,11 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if deps != "" {
 		cp += string(os.PathListSeparator) + deps
 	}
-	if cacheErr != nil || cache.save(m, app, cp) != nil {
-		fmt.Fprintln(stderr, "[Spring Boot] Could not cache this build for reuse")
+	if cacheErr == nil {
+		cacheErr = cache.save(m, app, cp, append(model.Resources, model.Source)...)
+	}
+	if cacheErr != nil {
+		fmt.Fprintf(stderr, "[Spring Boot] Fast restart unavailable: %v\n", cacheErr)
 	}
 	return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
 }
@@ -380,17 +412,17 @@ func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, std
 	return nil
 }
 
-func mavenClasspath(model, runtimeCP []byte) (string, string, error) {
-	var project struct {
-		Classes string `xml:"build>outputDirectory"`
-		Deps    []struct {
-			Scope string `xml:"scope"`
-			Path  string `xml:"systemPath"`
-		} `xml:"dependencies>dependency"`
-	}
-	if err := xml.Unmarshal(model, &project); err != nil {
-		return "", "", fmt.Errorf("parse Maven project: %w", err)
-	}
+type effectiveProject struct {
+	Classes   string   `xml:"build>outputDirectory"`
+	Source    string   `xml:"build>sourceDirectory"`
+	Resources []string `xml:"build>resources>resource>directory"`
+	Deps      []struct {
+		Scope string `xml:"scope"`
+		Path  string `xml:"systemPath"`
+	} `xml:"dependencies>dependency"`
+}
+
+func (project effectiveProject) classpath(runtimeCP []byte) (string, string, error) {
 	var entries []string
 	if cp := strings.TrimRight(string(runtimeCP), "\r\n"); cp != "" {
 		entries = append(entries, cp)
