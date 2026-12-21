@@ -33,6 +33,13 @@
       "args": [
         "reuse"
       ]
+    },
+    {
+      "kind": "process",
+      "command": "winc-spring-boot-go",
+      "args": [
+        "debug"
+      ]
     }
   ],
   "contributes": {
@@ -143,6 +150,53 @@
             "pom.xml"
           ]
         }
+      },
+      {
+        "id": "debug",
+        "title": "%command.debug%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "debug",
+          "--root",
+          "${project:root}",
+          "--file=${file:path}",
+          "--port=${setting:debugPort}",
+          "--suspend=${setting:debugSuspend}"
+        ],
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ]
+        }
+      },
+      {
+        "id": "debug-selected",
+        "title": "%command.debug%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "debug",
+          "--root",
+          "${project:root}",
+          "--app",
+          "${input:app}",
+          "--port=${setting:debugPort}",
+          "--suspend=${setting:debugSuspend}"
+        ],
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ]
+        }
       }
     ],
     "dialogs": [
@@ -150,7 +204,9 @@
         "id": "choose",
         "title": "%command.selected%",
         "fields": [
-          "app"
+          "app",
+          "debugPort",
+          "debugSuspend"
         ],
         "footer": {
           "right": [
@@ -161,6 +217,10 @@
             {
               "title": "%command.reuse%",
               "command": "h3xwave.spring-boot-go.reuse-selected"
+            },
+            {
+              "title": "%command.debug%",
+              "command": "h3xwave.spring-boot-go.debug-selected"
             }
           ]
         }
@@ -192,10 +252,103 @@
         }
       },
       {
+        "command": "h3xwave.spring-boot-go.debug",
+        "where": "toolbar",
+        "title": "%command.debug%",
+        "icon": "winc:debug",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ]
+        }
+      },
+      {
         "command": "dialog:h3xwave.spring-boot-go.choose",
         "where": "toolbar",
         "title": "%command.selected%",
         "icon": "winc:configure",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ]
+        }
+      }
+    ],
+    "settings": [
+      {
+        "key": "debugPort",
+        "title": "%setting.debugPort%",
+        "type": "number",
+        "integer": true,
+        "min": 1024,
+        "max": 65535,
+        "default": 5005
+      },
+      {
+        "key": "debugSuspend",
+        "title": "%setting.debugSuspend%",
+        "type": "boolean",
+        "default": false
+      }
+    ],
+    "menus": [
+      {
+        "command": "h3xwave.spring-boot-go.run",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%command.run%",
+        "icon": "winc:run",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ],
+          "extensions": [
+            "java",
+            "kt"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot-go.debug",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%command.debug%",
+        "icon": "winc:debug",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ],
+          "extensions": [
+            "java",
+            "kt"
+          ]
+        }
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "ctrl+alt+r",
+        "command": "h3xwave.spring-boot-go.run",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml"
+          ]
+        }
+      },
+      {
+        "key": "ctrl+alt+d",
+        "command": "h3xwave.spring-boot-go.debug",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
