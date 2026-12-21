@@ -320,16 +320,6 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 		profile = append(profile, "-P", strings.Join(app.MavenProfiles, ","))
 	}
 	build = append(build, profile...)
-	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
-		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
-	if err := m.command(ctx, build...); err != nil {
-		return fmt.Errorf("Maven compile/classpath export failed: %w", err)
-	}
-	runtimeCP, err := os.ReadFile(filepath.Join(module, "target", export))
-	if err != nil {
-		return fmt.Errorf("Maven did not export the selected module's classpath: %w", err)
-	}
-
 	// The effective model can contain secrets. Only export the selected module,
 	// to the private launch directory, and remove it before starting Java.
 	outputFile := filepath.Join(temp, "project.xml")
@@ -349,6 +339,18 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if err := xml.Unmarshal(b, &model); err != nil {
 		return fmt.Errorf("parse Maven project: %w", err)
 	}
+	if cacheErr == nil {
+		cacheErr = cache.beforeCompile(app, append(model.Resources, model.Source)...)
+	}
+	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
+		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
+	if err := m.command(ctx, build...); err != nil {
+		return fmt.Errorf("Maven compile/classpath export failed: %w", err)
+	}
+	runtimeCP, err := os.ReadFile(filepath.Join(module, "target", export))
+	if err != nil {
+		return fmt.Errorf("Maven did not export the selected module's classpath: %w", err)
+	}
 	classes, deps, err := model.classpath(runtimeCP)
 	if err != nil {
 		return err
@@ -367,7 +369,7 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 		cp += string(os.PathListSeparator) + deps
 	}
 	if cacheErr == nil {
-		cacheErr = cache.save(m, app, cp, append(model.Resources, model.Source)...)
+		cacheErr = cache.save(m, app, cp)
 	}
 	if cacheErr != nil {
 		fmt.Fprintf(stderr, "[Spring Boot] Fast restart unavailable: %v\n", cacheErr)
