@@ -1,0 +1,181 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type manifestAction struct {
+	ID      string
+	Command string
+	Args    []string
+	CWD     string
+	Shell   bool
+	When    struct {
+		ProjectFiles []string
+	}
+}
+
+func TestWincManifestCLIContract(t *testing.T) {
+	data, err := os.ReadFile("../../plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		ID, Version string
+		Permissions []manifestAction
+		Contributes struct {
+			Commands, Buttons, Menus, Keybindings []manifestAction
+			Inputs                                []struct {
+				Key      string
+				Discover struct{ Command manifestAction }
+			}
+			Dialogs []struct {
+				ID     string
+				Fields []string
+				Footer struct{ Right []manifestAction }
+			}
+			Settings []struct {
+				Key string
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	var version bytes.Buffer
+	if err := runCLI(context.Background(), []string{"--version"}, &version, &version); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(version.String()); got != "winc-spring-boot-go "+manifest.Version {
+		t.Fatalf("launcher version %q does not match manifest %q", got, manifest.Version)
+	}
+
+	const executable = "winc-spring-boot-go"
+	root := t.TempDir()
+	file := filepath.Join(root, "src", "main", "java", "with spaces.java")
+	const appID = "alternate"
+	substitutions := strings.NewReplacer(
+		"${project:root}", root, "${file:path}", file, "${input:app}", appID,
+		"${setting:debugPort}", "5105", "${setting:debugSuspend}", "true",
+	)
+	modes := make(map[string]bool)
+	for _, rule := range manifest.Permissions {
+		if rule.Command == executable && len(rule.Args) == 1 {
+			modes[rule.Args[0]] = true
+		}
+	}
+	parse := func(t *testing.T, action manifestAction) invocation {
+		t.Helper()
+		if action.Command != executable || action.Shell || action.CWD != "${project:root}" {
+			t.Fatalf("unexpected command contract: %+v", action)
+		}
+		if len(action.Args) == 0 || !modes[action.Args[0]] {
+			t.Fatalf("action is missing a matching process permission: %+v", action)
+		}
+		args := make([]string, len(action.Args))
+		for i, arg := range action.Args {
+			args[i] = substitutions.Replace(arg)
+			if strings.Contains(args[i], "${") {
+				t.Fatalf("unknown Winc argument placeholder: %q", args[i])
+			}
+		}
+		request, err := parseInvocation(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if request.root != root {
+			t.Fatalf("root = %q, want %q", request.root, root)
+		}
+		return request
+	}
+
+	settings := make(map[string]bool)
+	for _, setting := range manifest.Contributes.Settings {
+		settings[setting.Key] = true
+	}
+	for _, key := range []string{"debugPort", "debugSuspend"} {
+		if !settings[key] {
+			t.Errorf("missing manifest setting %q", key)
+		}
+	}
+	var picker bool
+	for _, input := range manifest.Contributes.Inputs {
+		if input.Key == "app" {
+			picker = true
+			if r := parse(t, input.Discover.Command); r.mode != "discover" {
+				t.Fatalf("picker does not run discover: %+v", r)
+			}
+		}
+	}
+	if !picker {
+		t.Fatal("missing application picker")
+	}
+
+	checkProjectFiles := func(t *testing.T, action manifestAction) {
+		t.Helper()
+		for _, name := range []string{configFile, "pom.xml", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"} {
+			if !slices.Contains(action.When.ProjectFiles, name) {
+				t.Errorf("Winc action %q / %q cannot match a project with only %q: %v", action.ID, action.Command, name, action.When.ProjectFiles)
+			}
+		}
+	}
+	commands := make(map[string]bool)
+	for _, command := range manifest.Contributes.Commands {
+		t.Run(command.ID, func(t *testing.T) {
+			if commands[command.ID] {
+				t.Fatalf("duplicate command %q", command.ID)
+			}
+			commands[command.ID] = true
+			checkProjectFiles(t, command)
+			mode, selected := strings.CutSuffix(command.ID, "-selected")
+			want := invocation{mode: mode, root: root, activeFile: file}
+			if selected {
+				want.activeFile, want.appID = "", appID
+			}
+			if mode == "debug" {
+				want.port, want.suspend = 5105, true
+			}
+			if got := parse(t, command); got != want {
+				t.Errorf("invocation = %+v, want %+v", got, want)
+			}
+		})
+	}
+	for _, mode := range []string{"run", "reuse", "debug", "compile-reload"} {
+		if !commands[mode] || !commands[mode+"-selected"] {
+			t.Errorf("incomplete Winc commands for %q", mode)
+		}
+	}
+
+	dialogs := make(map[string]bool)
+	hasCommand := func(target string) bool {
+		id, found := strings.CutPrefix(target, manifest.ID+".")
+		return found && commands[id]
+	}
+	for _, dialog := range manifest.Contributes.Dialogs {
+		dialogs[dialog.ID] = true
+		if !slices.Contains(dialog.Fields, "app") {
+			t.Errorf("dialog %q does not provide an application ID", dialog.ID)
+		}
+		for _, target := range dialog.Footer.Right {
+			if !hasCommand(target.Command) || !strings.HasSuffix(target.Command, "-selected") {
+				t.Errorf("dialog %q does not target an application-specific action: %q", dialog.ID, target.Command)
+			}
+		}
+	}
+	for _, actions := range [][]manifestAction{manifest.Contributes.Buttons, manifest.Contributes.Menus, manifest.Contributes.Keybindings} {
+		for _, target := range actions {
+			checkProjectFiles(t, target)
+			id, dialog := strings.CutPrefix(target.Command, "dialog:"+manifest.ID+".")
+			if !(dialog && dialogs[id]) && !hasCommand(target.Command) {
+				t.Errorf("unknown Winc action %q", target.Command)
+			}
+		}
+	}
+}

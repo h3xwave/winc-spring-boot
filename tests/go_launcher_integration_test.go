@@ -40,7 +40,7 @@ func TestGoLauncher(t *testing.T) {
 	}
 	binary := pathEnv("WINC_TEST_BINARY")
 	if binary == "" {
-		binary = filepath.Join(base, "winc-spring-boot-go")
+		binary = filepath.Join(base, "bin", "winc-spring-boot-go")
 		if runtime.GOOS == "windows" {
 			binary += ".exe"
 		}
@@ -73,6 +73,7 @@ func TestGoLauncher(t *testing.T) {
 		t.Setenv("HOME", base)
 	}
 	t.Setenv("MAVEN_ARGS", "")
+	t.Setenv("WINC_FIXTURE_PROFILE", "")
 	t.Setenv("MAVEN_OPTS", `-Dmaven.repo.local="`+local+`"`)
 	seedMaven(t, root, local)
 	installed := filepath.Join(local, "org/wincfixture/lib/1.0.0/lib-1.0.0.jar")
@@ -93,7 +94,7 @@ func TestGoLauncher(t *testing.T) {
 	lines := strings.Split(output, "\n")
 	for _, want := range []string{
 		"WINC_TEST_VERSION=NEW", "WINC_TEST_PROFILES=fixture",
-		"WINC_TEST_RESOURCE=OLD",
+		"WINC_TEST_RESOURCE=OLD", "WINC_TEST_DEPENDENCY=false",
 		"WINC_TEST_JVM=one property value", "WINC_TEST_ARGS=first|one value|",
 	} {
 		if !slices.Contains(lines, want) {
@@ -151,6 +152,119 @@ func TestGoLauncher(t *testing.T) {
 	if err != nil || !bytes.Contains(marker, []byte("CHANGED")) || strings.Contains(compiled, "WINC_TEST_VERSION=") {
 		t.Fatalf("expected updated classes without a second launch: %v %s", err, compiled)
 	}
+	// An explicitly excluded file has never been copied to the active classpath.
+	if _, err := os.Stat(filepath.Join(root, "app space/target/custom classes/README.md")); !os.IsNotExist(err) {
+		t.Fatalf("fixture excluded resource unexpectedly copied: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, "app space/extra resources/README.md")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, binary, "run", "--root", root, "--app", "app")
+
+	// Two byte-identical candidates for one target are not unique provenance.
+	// The first root's candidate is explicitly excluded; the second root
+	// actually supplies the resource and remains after the excluded copy goes.
+	// A resource previously unique to the first root also moves to the second.
+	shared := filepath.Join(root, "app space/target/custom classes/shared.txt")
+	if data, err := os.ReadFile(shared); err != nil || string(data) != "shared marker" {
+		t.Fatalf("missing resource from the second root: %q %v", data, err)
+	}
+	if err := os.Remove(filepath.Join(root, "app space/extra resources/shared.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "app space/extra resources/moved.txt")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "app space/other resources/moved.txt", "same bytes")
+	run(t, root, binary, "run", "--root", root, "--app", "app")
+	if data, err := os.ReadFile(filepath.Join(root, "app space/target/custom classes/moved.txt")); err != nil || string(data) != "same bytes" {
+		t.Fatalf("the newly moved source must supply the resource: %q %v", data, err)
+	}
+	if data, err := os.ReadFile(shared); err != nil || string(data) != "shared marker" {
+		t.Fatalf("the other root must still supply the resource: %q %v", data, err)
+	}
+
+	// Adding identical bytes under an explicitly excluded path cannot take
+	// ownership from the removed source in the other root.
+	const retired = "nested/directory/retired1.txt"
+	producer := filepath.Join("app space/other resources", retired)
+	stale := filepath.Join(root, "app space/target/custom classes", retired)
+	if data, err := os.ReadFile(stale); err != nil || string(data) != "retired marker" {
+		t.Fatalf("missing previously copied nested resource: %q %v", data, err)
+	}
+	if err := os.Remove(filepath.Join(root, producer)); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, filepath.Join("app space/extra resources", retired), "retired marker")
+	if out, err := exec.Command(binary, "run", "--root", root, "--app", "app").CombinedOutput(); err == nil ||
+		!bytes.Contains(out, []byte("Maven clean separately")) ||
+		!bytes.Contains(out, []byte("retired1.txt")) || bytes.Contains(out, []byte("WINC_TEST_VERSION=")) {
+		t.Fatalf("excluded source must not clear stale output: %v %s", err, out)
+	}
+	write(t, root, producer, "retired marker")
+
+	// An ordinary Maven compile does not remove orphaned copied resources.
+	const removedResource = "app space/extra resources/discard.txt"
+	if err := os.Remove(filepath.Join(root, removedResource)); err != nil {
+		t.Fatal(err)
+	}
+	removed := exec.Command(binary, "reuse", "--root", root, "--app", "app")
+	if out, err := removed.CombinedOutput(); err == nil ||
+		!bytes.Contains(out, []byte("Maven clean separately")) || bytes.Contains(out, []byte("WINC_TEST_VERSION=")) {
+		t.Fatalf("expected clean guidance directly from reuse: %v %s", err, out)
+	}
+	refused := exec.Command(binary, "run", "--root", root, "--app", "app")
+	if out, err := refused.CombinedOutput(); err == nil ||
+		!bytes.Contains(out, []byte("Maven clean separately")) || bytes.Contains(out, []byte("WINC_TEST_VERSION=")) {
+		t.Fatalf("expected stale-output refusal before launch: %v %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "app space/target/custom classes/discard.txt")); err != nil {
+		t.Fatalf("launcher should not delete the stale output on behalf of the user: %v", err)
+	}
+	// A Maven profile with an independent classes directory is not affected.
+	cfg := filepath.Join(root, ".winc/spring-boot-go.json")
+	original, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod := bytes.Replace(original, []byte(`"mavenProfiles": []`), []byte(`"mavenProfiles": ["independent-output"]`), 1)
+	if bytes.Equal(prod, original) {
+		t.Fatal("fixture config has no default Maven profile marker")
+	}
+	if err := os.WriteFile(cfg, prod, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, binary, "run", "--root", root, "--app", "app")
+	if _, err := os.Stat(filepath.Join(root, "app space/target/prod classes/demo/App.class")); err != nil {
+		t.Fatalf("profile did not use its independent output: %v", err)
+	}
+	if err := os.WriteFile(cfg, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(binary, "run", "--root", root, "--app", "app").CombinedOutput(); err == nil ||
+		!bytes.Contains(out, []byte("Maven clean separately")) {
+		t.Fatalf("switching back must keep the stale original output receipt: %v %s", err, out)
+	}
+	// Simulate the user explicitly clearing the Maven output directory.
+	if err := os.RemoveAll(filepath.Join(root, "app space/target")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, binary, "run", "--root", root, "--app", "app")
+	if _, err := os.Stat(filepath.Join(root, "app space/target/custom classes/discard.txt")); !os.IsNotExist(err) {
+		t.Fatalf("deleted resource reappeared after clean: %v", err)
+	}
+	run(t, root, binary, "reuse", "--root", root, "--app", "app")
+
+	// Maven itself should resolve a different classpath after activation.
+	t.Setenv("WINC_FIXTURE_PROFILE", "on")
+	rejectReuse("environment-activated Maven profile")
+	if out := run(t, root, binary, "run", "--root", root, "--app", "app"); !strings.Contains(out, "WINC_TEST_DEPENDENCY=true") {
+		t.Fatalf("Maven did not activate the environment-selected dependency: %s", out)
+	}
+	if out := run(t, root, binary, "reuse", "--root", root, "--app", "app"); !strings.Contains(out, "WINC_TEST_DEPENDENCY=true") {
+		t.Fatalf("reuse did not use the rebuilt classpath: %s", out)
+	}
+
 }
 
 func run(t *testing.T, dir, program string, args ...string) string {
@@ -269,18 +383,35 @@ func createProject(t *testing.T, root string) {
 	}
 	write(t, root, "app space/pom.xml", project+parent+`
       <artifactId>app</artifactId>
-      <build><outputDirectory>${project.build.directory}/custom classes</outputDirectory>
+      <properties><fixture.output>custom classes</fixture.output></properties>
+      <build><outputDirectory>${project.build.directory}/${fixture.output}</outputDirectory>
         <sourceDirectory>${project.basedir}/custom java</sourceDirectory>
-        <resources><resource><directory>${project.basedir}/extra resources</directory></resource></resources>
+        <resources><resource><directory>${project.basedir}/extra resources</directory>
+          <excludes><exclude>README.md</exclude><exclude>shared.txt</exclude><exclude>**/retired?.txt</exclude></excludes></resource>
+          <resource><directory>${project.basedir}/other resources</directory>
+          <includes><include>**/*.txt</include></includes></resource></resources>
       </build>
       <dependencies>
         <dependency><groupId>org.springframework.boot</groupId>
            <artifactId>spring-boot-starter</artifactId><version>3.5.16</version></dependency>
         <dependency><groupId>org.wincfixture</groupId><artifactId>lib</artifactId><version>1.0.0</version></dependency>
         <dependency><groupId>org.wincfixture</groupId><artifactId>empty</artifactId><version>1.0.0</version></dependency>
-      </dependencies></project>`)
+      </dependencies>
+      <profiles><profile><id>env-fixture</id><activation><property>
+        <name>env.WINC_FIXTURE_PROFILE</name><value>on</value>
+      </property></activation><dependencies><dependency>
+        <groupId>org.apache.commons</groupId><artifactId>commons-lang3</artifactId><version>3.12.0</version>
+      </dependency></dependencies></profile>
+      <profile><id>independent-output</id><properties><fixture.output>prod classes</fixture.output></properties></profile>
+      </profiles></project>`)
 	writeMarker(t, root, "OLD")
 	write(t, root, "app space/extra resources/message.txt", "OLD")
+	write(t, root, "app space/extra resources/discard.txt", "removed in test")
+	write(t, root, "app space/extra resources/README.md", "excluded documentation")
+	write(t, root, "app space/extra resources/shared.txt", "shared marker")
+	write(t, root, "app space/extra resources/moved.txt", "same bytes")
+	write(t, root, "app space/other resources/shared.txt", "shared marker")
+	write(t, root, "app space/other resources/nested/directory/retired1.txt", "retired marker")
 	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper {}")
 	write(t, root, appSource, `package demo;
 
@@ -298,6 +429,7 @@ public class App {
         app.setWebApplicationType(WebApplicationType.NONE);
         try (ConfigurableApplicationContext ctx = app.run(args)) {
             System.out.println("WINC_TEST_VERSION=" + Marker.value());
+            System.out.println("WINC_TEST_DEPENDENCY=" + (App.class.getResource("/org/apache/commons/lang3/StringUtils.class") != null));
             System.out.println("WINC_TEST_RESOURCE=" + new String(App.class.getResourceAsStream("/message.txt").readAllBytes()));
             System.out.println("WINC_TEST_CWD=" + Path.of("").toRealPath());
             System.out.println("WINC_TEST_PROFILES=" + String.join(",", ctx.getEnvironment().getActiveProfiles()));

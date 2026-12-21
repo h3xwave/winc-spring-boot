@@ -11,13 +11,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 type reuseCache struct {
-	file, root, inputs string
-	modules, roots     []string
-	before             map[string]string
+	file, root, inputs    string
+	modules, roots        []string
+	before                map[string]string
+	activationUnsupported bool
 }
 
 func within(root, path string) bool {
@@ -25,9 +27,9 @@ func within(root, path string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-func (m maven) reuseCache(a app) (reuseCache, error) {
+func openReuseCache(workspace string, resolvedTools tools, a app) (reuseCache, error) {
 	var c reuseCache
-	root, err := filepath.EvalSymlinks(m.root)
+	root, err := filepath.EvalSymlinks(workspace)
 	if err != nil {
 		return c, err
 	}
@@ -36,7 +38,7 @@ func (m maven) reuseCache(a app) (reuseCache, error) {
 		return c, err
 	}
 	dir := filepath.Join(base, "winc-spring-boot-go")
-	if !filepath.IsAbs(dir) || within(root, dir) || within(m.root, dir) {
+	if !filepath.IsAbs(dir) || within(root, dir) || within(workspace, dir) {
 		return c, errors.New("expected a user cache outside the workspace")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -49,7 +51,7 @@ func (m maven) reuseCache(a app) (reuseCache, error) {
 	key := sha256.Sum256([]byte(root + "\x00" + a.ID))
 	c.file = filepath.Join(dir, fmt.Sprintf("%x.cp", key))
 	c.root = root
-	c.inputs, err = c.buildInputs(m, a, &c.modules)
+	c.inputs, err = c.buildInputs(resolvedTools, a, &c.modules)
 	return c, err
 }
 
@@ -80,9 +82,10 @@ func hashFile(h hash.Hash, path string) error {
 	return err
 }
 
-func (c reuseCache) buildInputs(m maven, a app, modules *[]string) (string, error) {
+func (c *reuseCache) buildInputs(resolvedTools tools, a app, modules *[]string) (string, error) {
 	h := sha256.New()
-	fmt.Fprintf(h, "v3 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, m.java, m.javaHome, m.mavenHome, m.classworlds, m.wrapper})
+	c.activationUnsupported = false
+	fmt.Fprintf(h, "v5 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, resolvedTools.java, resolvedTools.javaHome, resolvedTools.mavenHome, resolvedTools.classworlds, resolvedTools.wrapper})
 	fmt.Fprintf(h, "%q\n", a.MavenProfiles)
 	for _, key := range []string{"MAVEN_ARGS", "MAVEN_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"} {
 		fmt.Fprintf(h, "%q\n", os.Getenv(key))
@@ -94,22 +97,24 @@ func (c reuseCache) buildInputs(m maven, a app, modules *[]string) (string, erro
 	if within(c.root, home) {
 		return "", errors.New("refusing to scan a user home as a Maven workspace")
 	}
-	java, err := os.Stat(m.java)
+	java, err := os.Stat(resolvedTools.java)
 	if err != nil {
 		return "", err
 	}
-	stamp(h, m.java, java)
+	stamp(h, resolvedTools.java, java)
 	configs := []string{filepath.Join(home, ".m2", "settings.xml"), filepath.Join(home, ".m2", "toolchains.xml")}
 	if a.MainSource != "" && !strings.HasPrefix(filepath.ToSlash(a.MainSource), "src/main/") {
 		configs = append(configs, filepath.Join(c.root, a.Module, a.MainSource))
 	}
-	if m.mavenHome != "" {
-		configs = append(configs, m.classworlds, filepath.Join(m.mavenHome, "bin", "m2.conf"),
-			filepath.Join(m.mavenHome, "conf", "settings.xml"), filepath.Join(m.mavenHome, "conf", "toolchains.xml"))
+	if resolvedTools.mavenHome != "" {
+		configs = append(configs, resolvedTools.classworlds, filepath.Join(resolvedTools.mavenHome, "bin", "m2.conf"),
+			filepath.Join(resolvedTools.mavenHome, "conf", "settings.xml"), filepath.Join(resolvedTools.mavenHome, "conf", "toolchains.xml"))
 	}
 	for _, path := range configs {
 		if err := hashFile(h, path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return "", err
+		} else if err == nil && filepath.Base(path) == "settings.xml" {
+			c.profileInputs(h, path, false)
 		}
 	}
 	// Watch reactor definitions, not every module's source tree. Source roots
@@ -131,6 +136,9 @@ func (c reuseCache) buildInputs(m maven, a app, modules *[]string) (string, erro
 		if modules != nil && d.Name() == "pom.xml" {
 			*modules = append(*modules, filepath.Dir(path))
 		}
+		if d.Name() == "pom.xml" {
+			c.profileInputs(h, path, true)
+		}
 		if d.Name() == "pom.xml" ||
 			strings.HasPrefix(rel, "/.mvn/") || rel == "/mvnw" || rel == "/mvnw.cmd" {
 			return hashFile(h, path)
@@ -138,6 +146,66 @@ func (c reuseCache) buildInputs(m maven, a app, modules *[]string) (string, erro
 		return nil
 	})
 	return fmt.Sprintf("%x", h.Sum(nil)), err
+}
+
+// Fingerprint only profile inputs Maven can read outside the CLI options.
+// Values go to the digest, not the cache payload or diagnostics.
+func (c *reuseCache) profileInputs(h hash.Hash, path string, localPOM bool) {
+	if localPOM {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil || !within(c.root, resolved) {
+			c.activationUnsupported = true
+			return
+		}
+	}
+	var model struct {
+		Profiles []struct {
+			Property string `xml:"activation>property>name"`
+			Exists   string `xml:"activation>file>exists"`
+			Missing  string `xml:"activation>file>missing"`
+		} `xml:"profiles>profile"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || xml.Unmarshal(b, &model) != nil {
+		c.activationUnsupported = true
+		return
+	}
+	for _, profile := range model.Profiles {
+		name := strings.TrimPrefix(strings.TrimSpace(profile.Property), "!")
+		if strings.Contains(name, "${") {
+			c.activationUnsupported = true
+		}
+		if strings.HasPrefix(name, "env.") {
+			name = strings.TrimPrefix(name, "env.")
+			if runtime.GOOS == "windows" {
+				name = strings.ToUpper(name)
+			}
+			value, present := os.LookupEnv(name)
+			fmt.Fprintf(h, "profile env %q %t %q\n", name, present, value)
+		}
+		for _, raw := range []string{profile.Exists, profile.Missing} {
+			probe := strings.TrimSpace(raw)
+			if probe == "" {
+				continue
+			}
+			// Support literal, workspace-local POM paths; interpolated or
+			// external probes are not safe to infer without Maven.
+			if !localPOM || strings.Contains(probe, "${") || !filepath.IsLocal(probe) {
+				c.activationUnsupported = true
+				continue
+			}
+			probe = filepath.Join(filepath.Dir(path), probe)
+			resolved, err := filepath.EvalSymlinks(probe)
+			switch {
+			case err == nil && within(c.root, resolved):
+				fmt.Fprintf(h, "profile file %q present\n", probe)
+			case errors.Is(err, fs.ErrNotExist):
+				fmt.Fprintf(h, "profile file %q absent\n", probe)
+			default:
+				c.activationUnsupported = true
+			}
+		}
+	}
 }
 
 // Only the launch module has an effective model. Avoid assuming default inputs
@@ -205,6 +273,12 @@ func (c *reuseCache) beforeCompile(a app, roots ...string) error {
 	standard := filepath.Join(module, "src", "main")
 	c.roots = []string{standard}
 	for _, dir := range roots {
+		if dir == "" {
+			continue
+		}
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+		}
 		if !within(standard, dir) {
 			c.roots = append(c.roots, filepath.Clean(dir))
 		}
@@ -267,6 +341,12 @@ func (c reuseCache) outputs(a app, cp string) (string, error) {
 			return "", errors.New("relative classpath entry")
 		}
 		st, err := os.Stat(path)
+		if err == nil && st.IsDir() {
+			path, err = filepath.EvalSymlinks(path)
+			if err != nil || path == c.root || !within(c.root, path) {
+				return "", errors.New("expected a workspace output directory")
+			}
+		}
 		if i > 0 && err == nil && st.Mode().IsRegular() && !within(c.root, path) && strings.EqualFold(filepath.Ext(path), ".jar") {
 			stamp(h, path, st)
 			continue
@@ -304,12 +384,6 @@ func (c reuseCache) outputs(a app, cp string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if st.IsDir() {
-			path, err = filepath.EvalSymlinks(path)
-			if err != nil || path == c.root || !within(c.root, path) {
-				return "", errors.New("expected a workspace output directory")
-			}
-		}
 		err = filepath.WalkDir(path, func(name string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
@@ -329,6 +403,9 @@ func (c reuseCache) checksum(payload string) string {
 }
 
 func (c reuseCache) load(a app) (string, error) {
+	if c.activationUnsupported {
+		return "", errors.New("cannot verify Maven profile activation")
+	}
 	if st, err := os.Lstat(c.file); err != nil || !st.Mode().IsRegular() || st.Size() > 16<<20 {
 		return "", errors.New("missing or invalid classpath cache")
 	}
@@ -342,6 +419,13 @@ func (c reuseCache) load(a app) (string, error) {
 	if !ok || !found || !split || check != c.checksum(payload) || json.Unmarshal([]byte(encoded), &c.roots) != nil || len(c.roots) == 0 {
 		return "", errors.New("stale or damaged classpath cache")
 	}
+	records, err := c.readResources()
+	if err != nil {
+		return "", err
+	}
+	if err := c.guardRemovedResources(cp, records, nil); err != nil {
+		return "", err
+	}
 	c.before = nil
 	got, err := c.outputs(a, cp)
 	if err != nil || got != want {
@@ -350,8 +434,11 @@ func (c reuseCache) load(a app) (string, error) {
 	return cp, nil
 }
 
-func (c reuseCache) save(m maven, a app, cp string) error {
-	inputs, err := c.buildInputs(m, a, nil)
+func (c reuseCache) save(resolvedTools tools, a app, cp string) error {
+	inputs, err := c.buildInputs(resolvedTools, a, nil)
+	if c.activationUnsupported {
+		return errors.New("cannot verify Maven profile activation")
+	}
 	if c.before == nil || err != nil || inputs != c.inputs {
 		return errors.New("build inputs changed during compilation")
 	}
@@ -364,16 +451,20 @@ func (c reuseCache) save(m maven, a app, cp string) error {
 		return err
 	}
 	payload := outputs + "\n" + string(encoded) + "\n" + cp
-	f, err := os.CreateTemp(filepath.Dir(c.file), "build-*")
+	return writeCache(c.file, c.checksum(payload)+"\n"+payload)
+}
+
+func writeCache(path, data string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "build-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.WriteString(c.checksum(payload) + "\n" + payload)
+	_, err = f.WriteString(data)
 	if closeErr := f.Close(); err != nil {
 		return err
 	} else if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), c.file)
+	return os.Rename(f.Name(), path)
 }

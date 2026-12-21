@@ -201,3 +201,67 @@ fun main() {}`},
 		}
 	}
 }
+
+func TestUnconfiguredActiveMainDoesNotFallback(t *testing.T) {
+	root := workspace(t, twoApps)
+	for _, tc := range []struct{ name, source string }{
+		{"src/main/java/two/Other.java", "package two; class Other { public static void main(String[] args) {} }"},
+		{"src/main/kotlin/two/other.kt", "package two\nfun main() {}"},
+	} {
+		active := "lib/" + tc.name
+		entryFile(t, root, active, tc.source)
+		entryFile(t, root, "lib/src/main/java/two/Helper.java", "package two; class Helper { public static void main(int args) {} }")
+		const known = "lib/src/main/java/three/Server.java"
+		entryFile(t, root, known, "package three; class Server { public static void main(String... args) {} }")
+		for _, count := range []int{1, 2} {
+			p := project{Root: root, DefaultApp: "chosen", Apps: []app{
+				{ID: "chosen", Module: "lib", MainClass: "one.Server"},
+				{ID: "second", Module: "lib", MainClass: "three.Server"},
+			}[:count]}
+			if a, err := p.selectApp("", active); err == nil || !strings.Contains(err.Error(), "is not configured") {
+				t.Errorf("%s with %d profiles: got %v, %v", active, count, a, err)
+			}
+			if a, err := p.selectApp("", known); count == 2 && (err != nil || a.ID != "second") {
+				t.Errorf("known active main lost to default: %v, %v", a, err)
+			} else if count == 1 && err == nil {
+				t.Errorf("unconfigured second main silently selected %v", a)
+			}
+			if a, err := p.selectApp("chosen", active); err != nil || a.ID != "chosen" {
+				t.Errorf("explicit selection lost: %v, %v", a, err)
+			}
+			if a, err := p.selectApp("", "lib/src/main/java/two/Helper.java"); err != nil || a.ID != "chosen" {
+				t.Errorf("non-entry fallback lost: %v, %v", a, err)
+			}
+		}
+	}
+}
+
+func TestAnnotatedJavaMain(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name, method string
+		valid        bool
+	}{
+		{"parameter", "public static void main(@Deprecated String[] args)", true},
+		{"generic varargs", "public static <T> void main(@Deprecated final java.lang.String @TypeUse ... args)", true},
+		{"annotated dimension", "public static void main(String @TypeUse(values={@Nested(1), @Nested(2)}) [] args)", true},
+		{"post-name dimension", "public static void main(java.lang.@TypeUse String args @TypeUse [])", true},
+		{"wrong type", "public static void main(@Deprecated int ignored)", false},
+		{"instance", "public void main(@Deprecated String[] args)", false},
+		{"extra parameter", "public static void main(@Deprecated String[] args, Object extra)", false},
+		{"multidimensional", "public static void main(String @TypeUse [] args @TypeUse [])", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const path = "src/main/java/demo/App.java"
+			source := "package demo; @SpringBootApplication class App { " + tc.method + " {} }"
+			entryFile(t, root, path, source)
+			if err := validateMainSource(root, app{MainClass: "demo.App"}); (err == nil) != tc.valid {
+				t.Errorf("configured main: got %v, valid=%v", err, tc.valid)
+			}
+			found, err := discoverModule(root, ".", "")
+			if err != nil || (len(found) == 1 && found[0].MainClass == "demo.App") != tc.valid {
+				t.Errorf("discover: got %v, %v, valid=%v", found, err, tc.valid)
+			}
+		})
+	}
+}

@@ -97,3 +97,30 @@ func TestDiscoveryRejectsInvalidReactor(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscoverJavaRequiresMainAndSpringInSameOwner(t *testing.T) {
+	root := t.TempDir()
+	entryFile(t, root, "pom.xml", "<project/>")
+	entryFile(t, root, "src/main/java/demo/Combine.java", `package demo;
+@SpringBootApplication(scanBasePackages={"demo"})
+class App {
+    public static <T> void main(final java.lang.String... args) {}
+}
+@SpringBootApplication
+class Overload { public static void main(int ignored) {} }
+class Utility { public static void main(String args[]) {} }
+class StartsBoot { public static void main(String args[]) { SpringApplication.run(StartsBoot.class, args); } }
+@SpringBootApplication class NotPublic { private static void main(String[] args) {} }`)
+	p, err := readProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Apps) != 2 || p.Apps[0].MainClass != "demo.App" || p.Apps[1].MainClass != "demo.StartsBoot" {
+		t.Fatalf("unexpected candidates: %+v", p.Apps)
+	}
+	for _, a := range p.Apps {
+		if err := validateMainSource(root, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

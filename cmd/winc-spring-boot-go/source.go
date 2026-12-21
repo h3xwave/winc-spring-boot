@@ -18,13 +18,13 @@ var (
 	className    = regexp.MustCompile(`^` + qualifiedName + `$`)
 	pkgName      = regexp.MustCompile(`\bpackage\s+(` + qualifiedName + `)`)
 	javaIgnored  = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\r\n]*|""".*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
-	entryPattern = regexp.MustCompile(`\b(?:class|interface|enum|record|object)\s+(` + identifier + `)((?:\s*<[^;{}]*>)?\s+extends\s+)?|` +
-		`\bstatic\b[^;{}]*?\bvoid\s+main\s*\(|` +
+	entryPattern = regexp.MustCompile(`\b(?:class|interface|enum|record|object)\s+(` + identifier + `)|` +
 		`@(?:kotlin\.jvm\.)?JvmStatic\b|\bcompanion\s+object\b|\bfun\s+main\s*\(|[{}]`)
 )
 
 func isSource(path string) bool {
-	return filepath.Ext(path) == ".java" || filepath.Ext(path) == ".kt"
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".java" || ext == ".kt"
 }
 
 func readSource(path string) (string, error) {
@@ -46,11 +46,13 @@ func mainClasses(path string, code string) []string {
 }
 
 func entryClasses(path, code string, allowInherited bool) []string {
+	if strings.EqualFold(filepath.Ext(path), ".java") {
+		return javaEntries(code, allowInherited, false)
+	}
 	var pkg, owner string
 	if m := pkgName.FindStringSubmatch(code); m != nil {
 		pkg = m[1] + "."
 	}
-	kotlin := filepath.Ext(path) == ".kt"
 	var mains []string
 	depth, jvmStatic, companion := 0, false, false
 	for _, token := range entryPattern.FindAllStringSubmatch(code, -1) {
@@ -68,19 +70,14 @@ func entryClasses(path, code string, allowInherited bool) []string {
 		case token[1] != "":
 			if depth == 0 {
 				owner = token[1]
-				// Only a configured Java class may defer inherited main lookup to
-				// the JVM. Extending a class is not enough for auto-discovery.
-				if allowInherited && !kotlin && token[2] != "" && strings.HasPrefix(token[0], "class") {
-					mains = append(mains, pkg+owner)
-				}
 			}
 		case token[0][0] == '@':
 			jvmStatic = true
 		case strings.HasPrefix(token[0], "companion"):
 			companion = depth == 1
-		case kotlin && strings.HasPrefix(token[0], "fun"):
+		case strings.HasPrefix(token[0], "fun"):
 			if depth == 0 {
-				stem := strings.TrimSuffix(filepath.Base(path), ".kt")
+				stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 				if stem != "" && stem[0] >= 'a' && stem[0] <= 'z' {
 					stem = strings.ToUpper(stem[:1]) + stem[1:]
 				}
@@ -93,8 +90,6 @@ func entryClasses(path, code string, allowInherited bool) []string {
 				mains = append(mains, pkg+owner)
 			}
 			jvmStatic = false
-		case !kotlin && depth == 1 && owner != "":
-			mains = append(mains, pkg+owner)
 		}
 	}
 	return mains
@@ -152,4 +147,132 @@ func validateMainOutput(classes string, app app) error {
 		return fmt.Errorf("missing compiled main class %s: %s", app.MainClass, path)
 	}
 	return nil
+}
+
+var (
+	javaDeclaration = `\b(?:class|interface|enum|record)\s+(` + identifier + `)`
+	javaTokens      = regexp.MustCompile(javaDeclaration + `|\bvoid\s+main\s*\(|[;(){}]`)
+	// Accept both array declarator positions and varargs, but require exactly
+	// one String-array parameter. A type parameter list belongs to the prefix.
+	javaMainArg         = regexp.MustCompile(`^\s*(?:final\s+)?(?:java\s*\.\s*lang\s*\.\s*)?String(?:\s*(\[\s*\]|\.\.\.)\s*|\s+)` + identifier + `\s*(\[\s*\])?\s*$`)
+	javaParamAnnotation = regexp.MustCompile(`^@\s*` + identifier + `(?:\s*\.\s*` + identifier + `)*\s*`)
+	javaModifiers       = regexp.MustCompile(`\b(public|static|private)\b`)
+	javaExtends         = regexp.MustCompile(`^(?:\s*<[^;{}]*>)?\s+extends\b`)
+)
+
+// s starts immediately after main's opening parenthesis. Comments and
+// literals have already been stripped, so annotation values only need
+// balanced parentheses, not a second Java lexer.
+func javaMainParameter(s string) bool {
+	var parameter strings.Builder
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case ')':
+			m := javaMainArg.FindStringSubmatch(parameter.String())
+			return m != nil && (m[1] != "") != (m[2] != "")
+		case '@':
+			name := javaParamAnnotation.FindStringIndex(s[i:])
+			if name == nil {
+				return false
+			}
+			i += name[1]
+			if i < len(s) && s[i] == '(' {
+				depth := 1
+				for i++; i < len(s) && depth != 0; i++ {
+					switch s[i] {
+					case '(':
+						depth++
+					case ')':
+						depth--
+					case ';':
+						return false
+					}
+				}
+				if depth != 0 {
+					return false
+				}
+			}
+			parameter.WriteByte(' ')
+		case ';', '{', '}', '(', ',':
+			return false
+		default:
+			parameter.WriteByte(s[i])
+			i++
+		}
+	}
+	return false
+}
+
+// Track top-level owners and their direct members, not an entire compilation
+// unit's Spring marker. This is a conventional-entry check, not a Java parser.
+func javaEntries(code string, inherited, springOnly bool) []string {
+	pkg := ""
+	if m := pkgName.FindStringSubmatch(code); m != nil {
+		pkg = m[1] + "."
+	}
+	var mains []string
+	var owner string
+	var declared, inherits, iface bool
+	var depth, parens, top, member, typeEnd int
+	for _, tok := range javaTokens.FindAllStringSubmatchIndex(code, -1) {
+		start, end := tok[0], tok[1]
+		switch code[start:end] {
+		case "(":
+			parens++
+		case ")":
+			parens--
+		case "{":
+			if parens != 0 {
+				continue
+			}
+			if depth == 0 {
+				inherits = inherits && javaExtends.MatchString(code[typeEnd:start])
+				member = end
+			}
+			depth++
+		case "}":
+			if parens != 0 {
+				continue
+			}
+			depth--
+			if depth == 0 {
+				if owner != "" && (declared || inherited && inherits) && (!springOnly || springBoot.MatchString(code[top:end])) {
+					mains = append(mains, pkg+owner)
+				}
+				owner, declared, inherits, iface, top = "", false, false, false, end
+			} else if depth == 1 {
+				member = end
+			}
+		case ";":
+			if parens == 0 {
+				if depth == 0 {
+					top = end
+				} else if depth == 1 {
+					member = end
+				}
+			}
+		default:
+			if tok[2] >= 0 {
+				if depth == 0 && parens == 0 {
+					owner, typeEnd = code[tok[2]:tok[3]], end
+					inherits = strings.HasPrefix(code[start:end], "class")
+					iface = strings.HasPrefix(code[start:end], "interface")
+				}
+				continue
+			}
+			if depth == 1 && parens == 0 && owner != "" {
+				if javaMainParameter(code[end:]) {
+					var public, static, private bool
+					for _, mod := range javaModifiers.FindAllString(code[member:start], -1) {
+						public = public || mod == "public"
+						static = static || mod == "static"
+						private = private || mod == "private"
+					}
+					declared = declared || static && (public || iface && !private)
+				}
+			}
+			parens++ // The void-main token includes the opening parenthesis.
+		}
+	}
+	return mains
 }
