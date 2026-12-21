@@ -457,7 +457,10 @@ if [ "$ACTION" = "compile-reload" ]; then
 fi
 
 if [ "$BUILD_TOOL" = "maven" ]; then
-  if [ "${SB_LAUNCH_MODE:-direct}" = "buildTool" ] && [ "$ACTION" != "reuse" ]; then
+  if [ "${SB_LAUNCH_MODE:-direct}" = "buildTool" ]; then
+    if [ "$ACTION" = reuse ]; then
+      printf '%s\n' '[Spring Boot] Build tool restart runs spring-boot:run again; Maven may recompile.'
+    fi
     MVN=$(resolve_maven)
     cd "$MODULE_DIR"
     set -- spring-boot:run -DskipTests "-Dspring-boot.run.main-class=$FQCN"

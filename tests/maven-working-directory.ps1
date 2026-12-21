@@ -12,9 +12,11 @@ try {
             $env:SB_LAUNCH_MODE = 'buildTool'
             $env:SB_USE_WRAPPER = 'true'
             $env:SB_WORK_DIR = $dir
-            & $script -Action run -ProjectRoot $root
+            $action = if ($dir) { 'run' } else { 'reuse' }
+            & $script -Action $action -ProjectRoot $root
         } -Args $root, $dir, "$PSScriptRoot\..\scripts\spring-boot.ps1"
         if ($LASTEXITCODE -or $out -notcontains "CWD=$root\app") { throw "Wrong Maven directory: $out" }
+        if (!($out -match '^ARGS=spring-boot:run ')) { throw "Not using Maven: $out" }
         $arg = '-Dspring-boot.run.workingDirectory='
         if ($dir -and !($out -join ' ').Contains("`"$arg$root\$dir`"")) { throw "Wrong application directory: $out" }
         if (!$dir -and ($out -join ' ').Contains($arg)) { throw "Unexpected override: $out" }

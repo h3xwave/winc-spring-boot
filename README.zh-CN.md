@@ -34,6 +34,7 @@
 
 ## 已知边界
 
+- Maven 快速重跑只在直启模式跳过构建。构建工具模式重新执行 `spring-boot:run`，可能编译，但不依赖直启缓存。
 - 不提供 `main` 方法上方的行内 `Run | Debug`（CodeLens）和左侧 Spring Boot Dashboard 树形面板（Winc 当前暂不支持）。
 - 断点调试通过 JDWP 端口配合外部调试器或 `jdb` 完成。
 

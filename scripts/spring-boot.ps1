@@ -1000,7 +1000,10 @@ if ($Action -eq 'compile-reload') {
 }
 
 if ($Target.BuildTool -eq 'maven') {
-    if ($LaunchMode -eq 'buildTool' -and $Action -ne 'reuse') {
+    if ($LaunchMode -eq 'buildTool') {
+        if ($Action -eq 'reuse') {
+            Write-Output '[Spring Boot] 构建工具模式重新执行 spring-boot:run，Maven 可能重新编译。'
+        }
         $mvn = Resolve-MavenExe -RootNorm $RootNorm -UseWrapper $UseWrapper -Preference $MavenPref
         $mvnArgs = @(
             'spring-boot:run',
@@ -1040,7 +1043,7 @@ if ($Target.BuildTool -eq 'maven') {
         }
     }
 
-    # Direct mode (default) or reuse (no build).
+    # Direct mode, including no-build restart.
     $java = Resolve-JavaExe -ConfiguredHome $ConfiguredJavaHome
     $classesDir = Join-Path $Target.ModuleDir 'target\classes'
     $cpFile = Join-Path $Target.ModuleDir 'target\winc-spring-boot-cp.txt'

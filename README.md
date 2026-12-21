@@ -16,6 +16,7 @@ A universal declarative Winc v1 plugin (`h3xwave.spring-boot`) for discovering a
 
 ## Requirements
 
+- Maven Fast Restart skips the build in direct mode. In build tool mode it repeats `spring-boot:run` (which may compile), without requiring a direct-launch cache.
 - Winc `>=0.3.798`
 - JDK (`java` on `PATH`, or configure `JAVA_HOME` in plugin settings)
 - Maven (`mvnw` / `mvnd` / `mvn`) for Maven projects, or Gradle (`gradlew` / `gradle`) for Gradle projects
