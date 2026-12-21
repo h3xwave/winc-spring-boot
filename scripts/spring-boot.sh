@@ -459,8 +459,9 @@ fi
 if [ "$BUILD_TOOL" = "maven" ]; then
   if [ "${SB_LAUNCH_MODE:-direct}" = "buildTool" ] && [ "$ACTION" != "reuse" ]; then
     MVN=$(resolve_maven)
-    cd "$RUN_WORK_DIR"
+    cd "$MODULE_DIR"
     set -- spring-boot:run -DskipTests "-Dspring-boot.run.main-class=$FQCN"
+    [ -n "$WORK_DIR_CFG" ] && set -- "$@" "-Dspring-boot.run.workingDirectory=$RUN_WORK_DIR"
     [ -n "$PROFILES" ] && set -- "$@" "-Dspring-boot.run.profiles=$PROFILES"
     ALL_JVM=""
     [ "$IS_DEBUG" = "1" ] && ALL_JVM="$JDWP_ARG"

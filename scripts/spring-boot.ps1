@@ -1007,6 +1007,9 @@ if ($Target.BuildTool -eq 'maven') {
             '-DskipTests',
             "-Dspring-boot.run.main-class=$($Target.Fqcn)"
         )
+        if ($WorkDirText) {
+            $mvnArgs += "-Dspring-boot.run.workingDirectory=$RunWorkDir"
+        }
         if ($Profiles) {
             $mvnArgs += "-Dspring-boot.run.profiles=$Profiles"
         }
@@ -1024,11 +1027,11 @@ if ($Target.BuildTool -eq 'maven') {
         }
         if ($DryRun) {
             Write-Output "[DryRun] MODE: maven-buildTool"
-            Write-Output "[DryRun] CWD: $RunWorkDir"
+            Write-Output "[DryRun] CWD: $($Target.ModuleDir)"
             Write-Output ("[DryRun] CMD: " + (Format-CommandPreview -Exe $mvn -ArgsList $mvnArgs))
             exit 0
         }
-        Push-Location -LiteralPath $RunWorkDir
+        Push-Location -LiteralPath $Target.ModuleDir
         try {
             & $mvn @mvnArgs
             exit $LASTEXITCODE
