@@ -50,8 +50,13 @@ jobs:
           mvn --version
           go vet -tags=integration ./...
           go test ./...
+      - name: Verify mixed Java and Kotlin main classes on a case-sensitive filesystem
+        if: runner.os == 'Linux'
+        run: go test -v -tags=integration -count=1 -timeout 10m -run '^TestMixedMavenMain$' ./cmd/...
       - name: Build launcher
         run: go build -o dist/${{ matrix.binary }} ./cmd/winc-spring-boot-go
+      - name: Verify Maven system JARs with active and inactive profiles
+        run: go test -v -tags=integration -count=1 -timeout 10m -run '^TestSystemScope$' ./cmd/...
       - name: Read plugin version
         id: plugin
         shell: bash
@@ -72,9 +77,9 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-disabled: true
-      - name: Test Maven system profiles and Gradle task isolation
+      - name: Test Gradle task isolation
         if: runner.os == 'Linux'
-        run: go test -tags=integration -run '^(TestSystemScope|TestGradleLaunch)$' -count=1 -timeout 10m ./cmd/...
+        run: go test -tags=integration -run '^TestGradleLaunch$' -count=1 -timeout 10m ./cmd/...
       - uses: actions/upload-artifact@v6
         with:
           name: winc-spring-boot-go-${{ steps.plugin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}

@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"hash"
@@ -10,10 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type reuseCache struct {
 	file, root, inputs string
+	started            time.Time
 }
 
 func within(root, path string) bool {
@@ -45,11 +49,17 @@ func (m maven) reuseCache(a app) (reuseCache, error) {
 	key := sha256.Sum256([]byte(root + "\x00" + a.ID))
 	c.file = filepath.Join(dir, fmt.Sprintf("%x.cp", key))
 	c.root = root
+	c.started = time.Now()
 	c.inputs, err = c.buildInputs(m, a)
 	return c, err
 }
 
-// Frame each file so that neither path boundaries nor same-size edits are lost.
+// Keep content checks for build definitions and source files. Large external
+// artifacts and the Java executable use stat data rather than streaming bytes.
+func stamp(h hash.Hash, path string, st fs.FileInfo) {
+	fmt.Fprintf(h, "%q %d %d\n", path, st.Size(), st.ModTime().UnixNano())
+}
+
 func hashFile(h hash.Hash, path string) error {
 	st, err := os.Stat(path)
 	if err != nil {
@@ -73,7 +83,7 @@ func hashFile(h hash.Hash, path string) error {
 
 func (c reuseCache) buildInputs(m maven, a app) (string, error) {
 	h := sha256.New()
-	fmt.Fprintf(h, "v1 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, m.java, m.javaHome, m.mavenHome, m.classworlds, m.wrapper})
+	fmt.Fprintf(h, "v2 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, m.java, m.javaHome, m.mavenHome, m.classworlds, m.wrapper})
 	fmt.Fprintf(h, "%q\n", a.MavenProfiles)
 	for _, key := range []string{"MAVEN_ARGS", "MAVEN_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"} {
 		fmt.Fprintf(h, "%q\n", os.Getenv(key))
@@ -85,7 +95,12 @@ func (c reuseCache) buildInputs(m maven, a app) (string, error) {
 	if within(c.root, home) {
 		return "", errors.New("refusing to scan a user home as a Maven workspace")
 	}
-	configs := []string{m.java, filepath.Join(home, ".m2", "settings.xml"), filepath.Join(home, ".m2", "toolchains.xml")}
+	java, err := os.Stat(m.java)
+	if err != nil {
+		return "", err
+	}
+	stamp(h, m.java, java)
+	configs := []string{filepath.Join(home, ".m2", "settings.xml"), filepath.Join(home, ".m2", "toolchains.xml")}
 	if a.MainSource != "" && !strings.HasPrefix(filepath.ToSlash(a.MainSource), "src/main/") {
 		configs = append(configs, filepath.Join(c.root, a.Module, a.MainSource))
 	}
@@ -98,28 +113,23 @@ func (c reuseCache) buildInputs(m maven, a app) (string, error) {
 			return "", err
 		}
 	}
-	// Include sibling reactor inputs as well as the selected module. Runtime
-	// arguments in the launcher JSON deliberately do not affect the build.
+	// Watch reactor definitions, not every module's source tree. Source roots
+	// are selected using the effective model and actual classpath below.
 	err = filepath.WalkDir(c.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case "target", ".git", ".hg", ".idea", "node_modules", ".gradle":
+			case "target", ".git", ".hg", ".idea", "node_modules", ".gradle", "src":
 				if path != c.root {
 					return fs.SkipDir
 				}
 			}
 			return nil
 		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			if st, err := os.Stat(path); err != nil || st.IsDir() {
-				return errors.New("cannot verify linked source trees")
-			}
-		}
 		rel := filepath.ToSlash(path[len(c.root):])
-		if d.Name() == "pom.xml" || strings.Contains(rel, "/src/main/") ||
+		if d.Name() == "pom.xml" ||
 			strings.HasPrefix(rel, "/.mvn/") || rel == "/mvnw" || rel == "/mvnw.cmd" {
 			return hashFile(h, path)
 		}
@@ -128,8 +138,92 @@ func (c reuseCache) buildInputs(m maven, a app) (string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), err
 }
 
-func (c reuseCache) outputs(a app, cp string) (string, error) {
+// Only the launch module has an effective model. Avoid assuming default inputs
+// for a reactor dependency with a custom build (including profile overrides).
+func (c reuseCache) siblingInputs(module string) (string, error) {
+	seen := make(map[string]bool)
+	for path := filepath.Join(module, "pom.xml"); within(c.root, path); {
+		if seen[path] {
+			return "", errors.New("cyclic parent POM")
+		}
+		seen[path] = true
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		var pom struct {
+			effectiveProject
+			Profiles []effectiveProject `xml:"profiles>profile"`
+			Parent   *struct {
+				Relative *string `xml:"relativePath"`
+			} `xml:"parent"`
+		}
+		if err := xml.Unmarshal(b, &pom); err != nil {
+			return "", err
+		}
+		for _, model := range append(pom.Profiles, pom.effectiveProject) {
+			if model.Source != "" || len(model.Resources) != 0 {
+				return "", errors.New("cannot verify custom dependency source roots")
+			}
+		}
+		if pom.Parent == nil {
+			break
+		}
+		rel := "../pom.xml"
+		if pom.Parent.Relative != nil {
+			rel = strings.TrimSpace(*pom.Parent.Relative)
+			if rel == "" {
+				break
+			}
+		}
+		path = filepath.Join(filepath.Dir(path), rel)
+		if st, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			break // external parents are not tracked
+		} else if err == nil && st.IsDir() {
+			path = filepath.Join(path, "pom.xml")
+		}
+	}
+	return filepath.Join(module, "src", "main"), nil
+}
+
+func (c reuseCache) sourceTree(h hash.Hash, dir string, saving bool) error {
+	dir = filepath.Clean(dir)
+	if !filepath.IsAbs(dir) || dir == c.root || !within(c.root, dir) {
+		return errors.New("unbounded source or resource directory")
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(h, "absent %q\n", dir)
+		return nil
+	}
+	if err != nil || resolved != dir {
+		return errors.New("cannot verify linked inputs")
+	}
+	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		st, err := d.Info()
+		if err != nil || !st.Mode().IsRegular() || saving && st.ModTime().After(c.started) {
+			return errors.New("source unavailable or changed during compilation")
+		}
+		return hashFile(h, path)
+	})
+}
+
+func (c reuseCache) outputs(a app, cp string, roots []string, saving bool) (string, error) {
 	h := sha256.New()
+	standard := filepath.Join(c.root, a.Module, "src", "main")
+	if err := c.sourceTree(h, standard, saving); err != nil {
+		return "", err
+	}
+	for _, dir := range roots {
+		if !within(standard, dir) {
+			if err := c.sourceTree(h, dir, saving); err != nil {
+				return "", err
+			}
+		}
+	}
 	paths := filepath.SplitList(cp)
 	if len(paths) == 0 || strings.ContainsAny(cp, "\r\n\x00") {
 		return "", errors.New("invalid classpath")
@@ -139,6 +233,23 @@ func (c reuseCache) outputs(a app, cp string) (string, error) {
 			return "", errors.New("relative classpath entry")
 		}
 		st, err := os.Stat(path)
+		if i > 0 && err == nil && st.Mode().IsRegular() && !within(c.root, path) && strings.EqualFold(filepath.Ext(path), ".jar") {
+			stamp(h, path, st)
+			continue
+		}
+		if i > 0 && (errors.Is(err, fs.ErrNotExist) || err == nil && st.IsDir()) {
+			module, resolveErr := filepath.EvalSymlinks(filepath.Dir(filepath.Dir(path)))
+			if resolveErr != nil || !within(c.root, module) || filepath.Base(filepath.Dir(path)) != "target" {
+				return "", errors.New("cannot locate dependency module")
+			}
+			src, srcErr := c.siblingInputs(module)
+			if srcErr != nil {
+				return "", srcErr
+			}
+			if err := c.sourceTree(h, src, saving); err != nil {
+				return "", err
+			}
+		}
 		if i == 0 {
 			main := filepath.Join(path, strings.ReplaceAll(a.MainClass, ".", string(filepath.Separator))+".class")
 			if st, err := os.Stat(main); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
@@ -146,14 +257,8 @@ func (c reuseCache) outputs(a app, cp string) (string, error) {
 			}
 		} else if errors.Is(err, fs.ErrNotExist) && filepath.Base(path) == "classes" && filepath.Base(filepath.Dir(path)) == "target" {
 			// An empty reactor dependency can legitimately have no target/classes.
-			module, resolveErr := filepath.EvalSymlinks(filepath.Dir(filepath.Dir(path)))
-			if resolveErr != nil || !within(c.root, module) {
-				return "", errors.New("missing dependency outside workspace")
-			}
-			if pom, err := os.Stat(filepath.Join(module, "pom.xml")); err == nil && pom.Mode().IsRegular() {
-				fmt.Fprintf(h, "missing %q\n", path)
-				continue
-			}
+			fmt.Fprintf(h, "missing %q\n", path)
+			continue
 		}
 		if err != nil {
 			return "", err
@@ -177,8 +282,7 @@ func (c reuseCache) outputs(a app, cp string) (string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
-// Check the payload before opening any paths from the cache. Only the classpath
-// and digests are persisted, never arguments, environment or Maven settings.
+// Verify the payload before opening any paths. Never persist the Maven model.
 func (c reuseCache) checksum(payload string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.inputs+payload)))
 }
@@ -192,27 +296,33 @@ func (c reuseCache) load(a app) (string, error) {
 		return "", err
 	}
 	check, payload, ok := strings.Cut(string(b), "\n")
-	want, cp, found := strings.Cut(payload, "\n")
-	if !ok || !found || check != c.checksum(payload) {
+	want, rest, found := strings.Cut(payload, "\n")
+	encoded, cp, split := strings.Cut(rest, "\n")
+	var roots []string
+	if !ok || !found || !split || check != c.checksum(payload) || json.Unmarshal([]byte(encoded), &roots) != nil {
 		return "", errors.New("stale or damaged classpath cache")
 	}
-	got, err := c.outputs(a, cp)
+	got, err := c.outputs(a, cp, roots, false)
 	if err != nil || got != want {
 		return "", errors.New("stale build output")
 	}
 	return cp, nil
 }
 
-func (c reuseCache) save(m maven, a app, cp string) error {
+func (c reuseCache) save(m maven, a app, cp string, roots ...string) error {
 	inputs, err := c.buildInputs(m, a)
 	if err != nil || inputs != c.inputs {
 		return errors.New("build inputs changed during compilation")
 	}
-	outputs, err := c.outputs(a, cp)
+	outputs, err := c.outputs(a, cp, roots, true)
 	if err != nil {
 		return err
 	}
-	payload := outputs + "\n" + cp
+	encoded, err := json.Marshal(roots)
+	if err != nil {
+		return err
+	}
+	payload := outputs + "\n" + string(encoded) + "\n" + cp
 	f, err := os.CreateTemp(filepath.Dir(c.file), "build-*")
 	if err != nil {
 		return err
