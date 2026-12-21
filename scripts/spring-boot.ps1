@@ -45,45 +45,60 @@ function Get-StorePath {
 function ConvertTo-StringHashtable {
     param($Object)
     $table = @{}
-    if ($null -eq $Object) { return $table }
     if ($Object -is [System.Collections.IDictionary]) {
         foreach ($key in $Object.Keys) {
             $table[[string]$key] = $Object[$key]
         }
-    } else {
+    } elseif ($Object -is [PSCustomObject]) {
         foreach ($prop in $Object.PSObject.Properties) {
             $table[[string]$prop.Name] = $prop.Value
         }
+    } else {
+        throw 'Expected a configuration object.'
     }
     return $table
 }
 
+function Assert-AppOptions {
+    param([hashtable]$Options, [switch]$Legacy)
+    $fields = @('profiles', 'buildProfiles', 'jvmArgs', 'appArgs', 'workDir')
+    if ($Legacy) { $fields += 'app' }
+    foreach ($key in $Options.Keys) {
+        if ($key -notin $fields -or ($null -ne $Options[$key] -and $Options[$key] -isnot [string])) {
+            throw 'Invalid application options.'
+        }
+    }
+}
+
 function Read-ProjectStore {
     $storePath = Get-StorePath
-    if (-not (Test-Path -LiteralPath $storePath -PathType Leaf)) {
-        return @{}
-    }
     try {
-        $raw = [IO.File]::ReadAllText($storePath, [Text.Encoding]::UTF8)
-        if ([string]::IsNullOrWhiteSpace($raw)) {
-            return @{}
-        }
-        $parsed = $raw | ConvertFrom-Json
+        $raw = [IO.File]::ReadAllText($storePath, [Text.UTF8Encoding]::new($false, $true))
+        # ConvertFrom-Json can unwrap a single-element array into an object.
+        if (-not $raw.TrimStart().StartsWith('{')) { throw 'Expected a JSON object.' }
+        $parsed = $raw | ConvertFrom-Json -ErrorAction Stop
+        if ($parsed -isnot [PSCustomObject]) { throw 'Invalid configuration root.' }
         $outer = @{}
         foreach ($prop in $parsed.PSObject.Properties) {
             $entry = ConvertTo-StringHashtable $prop.Value
             # Backward compatibility with flat v1.0 schema.
             if ($entry.ContainsKey('apps')) {
+                if ($null -ne $entry['defaultApp'] -and $entry['defaultApp'] -isnot [string]) { throw 'Invalid default app.' }
+                foreach ($field in $entry.Keys) {
+                    if ($field -notin 'apps', 'defaultApp') { throw 'Unknown project option.' }
+                }
                 $appsMap = @{}
                 $rawApps = ConvertTo-StringHashtable $entry['apps']
                 foreach ($ak in $rawApps.Keys) {
                     $appsMap[$ak] = ConvertTo-StringHashtable $rawApps[$ak]
+                    Assert-AppOptions $appsMap[$ak]
                 }
                 $outer[[string]$prop.Name] = @{
                     defaultApp = if ($entry.ContainsKey('defaultApp') -and $null -ne $entry['defaultApp']) { [string]$entry['defaultApp'] } else { '' }
                     apps       = $appsMap
                 }
             } else {
+                Assert-AppOptions $entry -Legacy
                 $oldApp = if ($entry.ContainsKey('app') -and $null -ne $entry['app']) { [string]$entry['app'] } else { '' }
                 $appKey = if ($oldApp) { $oldApp } else { '_default' }
                 $appsMap = @{}
@@ -101,8 +116,10 @@ function Read-ProjectStore {
             }
         }
         return $outer
-    } catch {
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
         return @{}
+    } catch {
+        Fail "无法读取 Spring Boot 配置，未覆盖原文件。请备份并检查 JSON 格式及读取权限：$storePath" 2
     }
 }
 
