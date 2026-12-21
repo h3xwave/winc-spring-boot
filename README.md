@@ -24,7 +24,7 @@ A universal declarative Winc v1 plugin (`h3xwave.spring-boot`) for discovering a
 ## Installation
 
 1. Open **Settings > Plugins > Add Plugin** in Winc.
-2. Select **Install from ZIP** and choose `h3xwave.spring-boot-1.0.0.zip`, install from Git URL `https://github.com/h3xwave/winc-spring-boot.git`, or **Load Development Plugin** and choose this plugin directory.
+2. Select **Install from ZIP** and choose `h3xwave.spring-boot-0.0.1.zip`, install from Git URL `https://github.com/h3xwave/winc-spring-boot.git`, or **Load Development Plugin** and choose this plugin directory.
 3. Enable **Spring Boot** and approve the script execution permission.
 
 ## License

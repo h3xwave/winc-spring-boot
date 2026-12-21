@@ -29,7 +29,7 @@
 ## 安装方式
 
 1. 打开 Winc 的「设置 → 插件 → 添加插件」。
-2. 选择「选择 ZIP 压缩包」并选中 `h3xwave.spring-boot-1.0.0.zip`，或通过 Git 地址 `https://github.com/h3xwave/winc-spring-boot.git` 安装，也可选择「加载开发插件」并指向本插件目录。
+2. 选择「选择 ZIP 压缩包」并选中 `h3xwave.spring-boot-0.0.1.zip`，或通过 Git 地址 `https://github.com/h3xwave/winc-spring-boot.git` 安装，也可选择「加载开发插件」并指向本插件目录。
 3. 启用 **Spring Boot** 并批准脚本执行权限。
 
 ## 已知边界
