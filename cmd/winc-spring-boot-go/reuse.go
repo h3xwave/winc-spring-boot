@@ -146,8 +146,11 @@ func (c reuseCache) outputs(a app, cp string) (string, error) {
 			}
 		} else if errors.Is(err, fs.ErrNotExist) && filepath.Base(path) == "classes" && filepath.Base(filepath.Dir(path)) == "target" {
 			// An empty reactor dependency can legitimately have no target/classes.
-			module := filepath.Dir(filepath.Dir(path))
-			if pom, err := os.Stat(filepath.Join(module, "pom.xml")); err == nil && pom.Mode().IsRegular() && within(c.root, module) {
+			module, resolveErr := filepath.EvalSymlinks(filepath.Dir(filepath.Dir(path)))
+			if resolveErr != nil || !within(c.root, module) {
+				return "", errors.New("missing dependency outside workspace")
+			}
+			if pom, err := os.Stat(filepath.Join(module, "pom.xml")); err == nil && pom.Mode().IsRegular() {
 				fmt.Fprintf(h, "missing %q\n", path)
 				continue
 			}
