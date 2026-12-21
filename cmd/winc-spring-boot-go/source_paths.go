@@ -5,13 +5,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 )
 
 var kotlinRoots = []string{"src/main/kotlin", "src/main/java"}
 
 func (a app) sourcePaths() []string {
+	if a.MainSource != "" {
+		return []string{a.MainSource}
+	}
 	name := strings.ReplaceAll(a.MainClass, ".", "/")
 	paths := []string{filepath.FromSlash("src/main/java/" + name + ".java")}
 	for _, root := range kotlinRoots {
@@ -29,65 +33,48 @@ func (a app) sourcePaths() []string {
 	return paths
 }
 
-var (
-	kotlinPkg  = regexp.MustCompile(`(?m)^\s*package\s+([\pL\pN_$.]+)`)
-	kotlinMain = regexp.MustCompile(`\bfun\s+main\s*\(|[{}]`)
-)
-
-func activeFacade(module, file string) (string, error) {
+func activeKotlinMains(module, file string) ([]string, error) {
 	if !strings.EqualFold(filepath.Ext(file), ".kt") {
-		return "", nil
+		return nil, nil
 	}
 	for _, root := range kotlinRoots {
 		if rel, err := filepath.Rel(filepath.Join(module, root), file); err != nil || !filepath.IsLocal(rel) {
 			continue
 		}
-		data, err := os.ReadFile(file)
+		code, err := readSource(file)
 		if errors.Is(err, os.ErrNotExist) {
-			return "", nil
+			return nil, nil
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		// Only a real top-level main belongs to a file facade. Examples in
-		// documentation and methods inside a class must not override the path.
-		code := kotlinCode(string(data))
-		name := fileName.FindStringSubmatch(code)
-		if name == nil {
-			return "", nil
-		}
-		depth := 0
-		for _, token := range kotlinMain.FindAllString(code, -1) {
-			switch token {
-			case "{":
-				depth++
-			case "}":
-				depth--
-			default:
-				if depth == 0 {
-					if pkg := kotlinPkg.FindStringSubmatch(code); pkg != nil {
-						return pkg[1] + "." + name[1], nil
-					}
-					return name[1], nil
-				}
+		if runtime.GOOS == "windows" {
+			// The facade name depends on the actual casing, not the editor's path.
+			file, err = filepath.EvalSymlinks(file)
+			if err != nil {
+				return nil, err
 			}
 		}
+		return mainClasses(file, code), nil
 	}
-	return "", nil
+	return nil, nil
 }
 
 func matchActiveSource(module, file string, matches []app) ([]app, error) {
-	name, err := activeFacade(module, file)
+	names, err := activeKotlinMains(module, file)
 	if err != nil {
 		return nil, err
 	}
 	var exact []app
 	for _, a := range matches {
-		if name != "" {
-			if a.MainClass == name {
-				exact = append(exact, a)
+		if len(names) != 0 {
+			if !slices.Contains(names, a.MainClass) {
+				continue
 			}
-			continue
+			if a.MainSource == "" {
+				exact = append(exact, a)
+				continue
+			}
 		}
 		for _, path := range a.sourcePaths() {
 			// Rel respects platform path casing without folding Java identifiers.
@@ -97,8 +84,8 @@ func matchActiveSource(module, file string, matches []app) ([]app, error) {
 			}
 		}
 	}
-	if len(exact) == 0 && name != "" {
-		return nil, fmt.Errorf("active Kotlin main %s is not configured; choose an application explicitly", name)
+	if len(exact) == 0 && len(names) != 0 {
+		return nil, fmt.Errorf("active Kotlin main %s is not configured; choose an application explicitly", strings.Join(names, ", "))
 	}
 	return exact, nil
 }

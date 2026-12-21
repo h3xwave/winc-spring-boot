@@ -24,6 +24,7 @@ type app struct {
 	Label            string   `json:"label"`
 	Module           string   `json:"module"`
 	MainClass        string   `json:"mainClass"`
+	MainSource       string   `json:"mainSource,omitempty"`
 	WorkingDirectory string   `json:"workingDirectory"`
 	Profiles         []string `json:"profiles"`
 	MavenProfiles    []string `json:"mavenProfiles"`
@@ -65,8 +66,14 @@ func readProject(root string) (*project, error) {
 		if a.ID == "" || seen[a.ID] || strings.ContainsAny(a.ID, "\t\r\n\x00") {
 			return nil, fmt.Errorf("apps[%d] requires a unique single-line id", i)
 		}
-		if a.MainClass == "" || strings.HasPrefix(a.MainClass, "-") || strings.ContainsAny(a.MainClass, "/\\:; \t\r\n\x00") {
+		if !className.MatchString(a.MainClass) {
 			return nil, fmt.Errorf("app %q requires a Java main class name", a.ID)
+		}
+		if a.MainSource != "" {
+			a.MainSource = filepath.Clean(filepath.FromSlash(a.MainSource))
+			if !filepath.IsLocal(a.MainSource) || !isSource(a.MainSource) {
+				return nil, fmt.Errorf("app %q mainSource must be a .java or .kt path relative to its module", a.ID)
+			}
 		}
 		if a.Label == "" {
 			a.Label = a.ID
