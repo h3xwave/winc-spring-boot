@@ -35,12 +35,22 @@ func TestMixedMavenMain(t *testing.T) {
   </plugins></build></project>`)
 	entryFile(t, root, configFile, `{"version":1,"defaultApp":"java","apps":[
     {"id":"java","module":".","mainClass":"demo.JavaApp"},
+    {"id":"child","module":".","mainClass":"demo.Child"},
+    {"id":"named","module":".","mainClass":"demo.Named","mainSource":"src/main/java/demo/named.kt"},
     {"id":"kt","module":".","mainClass":"demo.EntryKt"}]}`)
 	entryFile(t, root, "src/main/java/demo/JavaApp.java", `package demo; public class JavaApp {
-    public static <T> void main(String[] args) { System.out.println("GENERIC_JAVA"); }
+    public static <T> void main(String[] args) { System.out.println("GENERIC_JAVA=" + System.getProperty("sun.java.command")); }
 }`)
+	entryFile(t, root, "src/main/java/demo/Child.java", `package demo; public class Child extends JavaApp {}`)
+	entryFile(t, root, "src/main/java/demo/named.kt", `/* /* example */ @file:JvmName("JavaApp") */
+@file:JvmName("Named")
+package demo
+fun main(args: Array<String>) { println("NAMED_KOTLIN") }`)
 	entryFile(t, root, "src/main/java/demo/entry.kt", "package demo\nfun main() = println(\"MIXED_KOTLIN\")\n")
-	for _, tc := range []struct{ file, marker string }{{"entry.kt", "MIXED_KOTLIN"}, {"JavaApp.java", "GENERIC_JAVA"}} {
+	for _, tc := range []struct{ file, marker string }{
+		{"entry.kt", "MIXED_KOTLIN"}, {"named.kt", "NAMED_KOTLIN"},
+		{"JavaApp.java", "GENERIC_JAVA=demo.JavaApp"}, {"Child.java", "GENERIC_JAVA=demo.Child"},
+	} {
 		var out bytes.Buffer
 		args := []string{"run", "--root", root, "--file", filepath.Join(root, "src/main/java/demo", tc.file)}
 		if err := runCLI(context.Background(), args, &out, &out); err != nil || !strings.Contains(out.String(), tc.marker) {
