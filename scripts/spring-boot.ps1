@@ -1166,11 +1166,10 @@ if ($Target.BuildTool -eq 'maven') {
             if (-not (Test-Path -LiteralPath $targetDir -PathType Container)) {
                 $null = New-Item -ItemType Directory -Force -Path $targetDir
             }
-            $argFileRel = "target\winc-java-$PID.args"
-            $argFile = Join-Path $Target.ModuleDir $argFileRel
+            $argFile = Join-Path $targetDir "winc-java-$PID.args"
             $content = "-classpath`n" + (ConvertTo-JavaArgString $classpath) + "`n"
             [IO.File]::WriteAllText($argFile, $content, [Text.Encoding]::Default)
-            $javaArgs += "@$argFileRel"
+            $javaArgs += "@$argFile"
         } else {
             $env:CLASSPATH = $classpath
         }
