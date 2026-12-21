@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -28,6 +29,10 @@ func TestActiveMainBeforeModuleDefault(t *testing.T) {
 	for _, c := range []struct{ id, file, want string }{
 		{"", "lib/src/main/java/two/Server.java", "java"},
 		{"", filepath.Join(root, "lib/src/main/kotlin/two/Entry.kt"), "kotlin"},
+		{"", "lib/src/main/kotlin/two/entry.kt", "kotlin"},
+		{"", "lib/src/main/java/two/entry.kt", "kotlin"},
+		{"", "lib/src/main/java/two/Entry.kt", "kotlin"},
+		{"", "lib/src/main/java/two/Server.kt", "java"},
 		{"java", "lib/src/main/kotlin/two/Entry.kt", "java"},
 		{"", "lib/src/test/java/two/Server.java", "default"},
 		{"", "lib/src/main/java/other/Server.java", "default"},
@@ -106,6 +111,65 @@ object Root { @JvmStatic fun main(args: Array<String>) {} }`,
 	for _, bad := range []string{"../App.java", "file.txt"} {
 		if _, err := readProject(workspace(t, strings.Replace(config, "target/generated/start.kt", bad, 1))); err == nil {
 			t.Errorf("accepted invalid mainSource %q", bad)
+		}
+	}
+}
+
+func TestKotlinFacadeSelection(t *testing.T) {
+	root := workspace(t, twoApps)
+	p := project{Root: root, DefaultApp: "other", Apps: []app{
+		{ID: "other", Module: "lib", MainClass: "two.EntryKt"},
+		{ID: "named", Module: "lib", MainClass: "two.Application"},
+	}}
+	file := filepath.Join(root, "lib/src/main/java/two/entry.kt")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(`// @file:JvmName("IgnoreMe")
+@file:JvmName("Application")
+package two
+fun main() {}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := p.selectApp("", file); err != nil || a.ID != "named" {
+		t.Fatalf("explicit JVM name lost to default: got %v, %v", a, err)
+	}
+	if err := validateMainSource(filepath.Join(root, "lib"), p.Apps[1]); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		a, err := p.selectApp("", "lib/SRC/main/Java/TWO/Application.java")
+		if err != nil || a.ID != "named" {
+			t.Fatalf("Windows path case mismatch: %v %v", a, err)
+		}
+	}
+	p.Apps[1].MainClass = "two.Different"
+	if _, err := p.selectApp("", file); err == nil {
+		t.Fatal("unconfigured named main silently started the module default")
+	}
+	if runtime.GOOS == "windows" {
+		entryFile(t, root, "lib/src/main/java/two/entry.kt", "package two\nfun main() {}")
+		p.DefaultApp = "named"
+		if a, err := p.selectApp("", "lib/src/main/java/two/ENTRY.KT"); err != nil || a.ID != "other" {
+			t.Fatalf("facade casing followed editor alias: %v %v", a, err)
+		}
+	}
+}
+
+func TestMainSourceVariants(t *testing.T) {
+	for _, tc := range []struct{ path, class, source string }{
+		{"src/main/java/two/entry.kt", "two.EntryKt", "package two\nfun main() {}"},
+		{"src/main/kotlin/two/entry.kt", "two.EntryKt", "package two\nfun main() {}"},
+		{"src/main/java/two/App.kt", "two.App", "package two\nobject App { @JvmStatic fun main(args: Array<String>) {} }"},
+		{"src/main/java/two/App.java", "two.App", `package two; class App { public static <T> void main(String[] args) {} }`},
+		{"src/main/java/two/App.java", "two.App", `package two; class App { static public <T extends Comparable<T>>void main(String... args) {} }`},
+	} {
+		root := t.TempDir()
+		entryFile(t, root, tc.path, tc.source)
+		for _, explicit := range []string{"", tc.path} {
+			if err := validateMainSource(root, app{MainClass: tc.class, MainSource: explicit}); err != nil {
+				t.Errorf("%s: %v", tc.source, err)
+			}
 		}
 	}
 }

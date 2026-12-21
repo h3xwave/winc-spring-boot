@@ -13,6 +13,8 @@ Winc plugin `h3xwave.spring-boot-go` discovers and runs Spring Boot applications
 
 Installing by Git URL alone does **not** build or install the launcher. Install the matching binary as in steps 2–3, and restart Winc when changing `PATH`. Keep the extracted directory in place.
 
+With `mvnw` or `mvnw.cmd` at the workspace root, no system Maven is required. The first build may download Maven. Windows supports spaces and apostrophes in module paths. Some Wrappers (including Apache `only-script` 3.3.4) embed their own path in single-quoted PowerShell code; use a root path without apostrophes with those scripts.
+
 Maintainers: `main` pushes produce test artifacts. Push a `v` tag matching the manifest version on the approved commit to publish tested ZIPs and `SHA256SUMS` to Releases.
 
 ## Upgrading
@@ -48,6 +50,8 @@ Use `"module": "."` for an application in the root module. Paths in the example 
 
 **Run** prefers the active main source, then its module and a matching default. Use **Choose application** to select explicitly. Without a configuration file, the launcher follows Maven modules, looks for Boot plugin `mainClass` or `start-class`, then scans `src/main/java` and `src/main/kotlin` for Spring Boot mains. Use explicit configuration for profile-only modules or nonstandard source layouts.
 
-**Fast restart** (`reuse`) skips Maven after a successful run. It checks project sources, build settings, profiles, outputs and dependencies against a per-user snapshot. Use **Run** after edits or external changes (e.g. a parent POM outside this workspace). Runtime arguments can change without rebuilding.
+**Fast restart** (`reuse`) skips Maven after a successful run. It checks the selected module's effective source and resource directories, standard sources of workspace dependencies, build settings, profiles and outputs. Unverifiable layouts disable reuse, not normal launches. External JARs and Java executables are checked by path, size and modification time. Use **Run** after external changes (such as a parent POM outside the workspace or a same-size replacement with a preserved timestamp). Runtime arguments can change without rebuilding.
 
-Maven compiles the reactor and exports the runtime classpath. The launcher reads the output directory and direct `system` JARs from the selected module's effective model with the same Maven profiles. `provided` and test dependencies stay out. The entry must still have matching source and bytecode. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.
+Maven compiles the reactor and exports the runtime classpath. Only `system` dependencies in the launch module's effective POM (including inherited dependencies and active profiles) are added. A local JDBC driver declared only by a sibling module is not transitive: declare it in the launch module or its parent. `provided` and test dependencies stay out.
+
+The launcher checks the selected source and the existence of its compiled class. Existence alone does not guarantee that Maven recompiled it in this run. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.

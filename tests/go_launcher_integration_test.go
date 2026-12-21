@@ -93,6 +93,7 @@ func TestGoLauncher(t *testing.T) {
 	lines := strings.Split(output, "\n")
 	for _, want := range []string{
 		"WINC_TEST_VERSION=NEW", "WINC_TEST_PROFILES=fixture",
+		"WINC_TEST_RESOURCE=OLD",
 		"WINC_TEST_JVM=one property value", "WINC_TEST_ARGS=first|one value|",
 	} {
 		if !slices.Contains(lines, want) {
@@ -128,11 +129,23 @@ func TestGoLauncher(t *testing.T) {
 	if !strings.Contains(reused, "WINC_TEST_VERSION=NEW") || strings.Contains(reused, "[INFO] BUILD SUCCESS") {
 		t.Fatalf("expected reuse without Maven: %s", reused)
 	}
-	writeMarker(t, root, "CHANGED")
-	cmd := exec.Command(binary, "reuse", "--root", root, "--app", "app")
-	if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("use run to rebuild")) {
-		t.Fatalf("accepted stale dependency: %v %s", err, out)
+	rejectReuse := func(reason string) {
+		t.Helper()
+		cmd := exec.Command(binary, "reuse", "--root", root, "--app", "app")
+		if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("use run to rebuild")) {
+			t.Fatalf("accepted stale %s: %v %s", reason, err, out)
+		}
 	}
+	write(t, root, "app space/extra resources/message.txt", "NEW")
+	rejectReuse("custom resource")
+	if out := run(t, root, binary, "run", "--root", root, "--app", "app"); !strings.Contains(out, "WINC_TEST_RESOURCE=NEW") {
+		t.Fatalf("ordinary run did not refresh the resource: %s", out)
+	}
+	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper { int updated; }")
+	rejectReuse("custom source")
+	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper {}")
+	writeMarker(t, root, "CHANGED")
+	rejectReuse("reactor dependency")
 }
 
 func run(t *testing.T, dir, program string, args ...string) string {
@@ -225,7 +238,7 @@ func writeMarker(t *testing.T, root, value string) {
 	write(t, root, "lib/src/main/java/samplelib/Marker.java", fmt.Sprintf(marker, value))
 }
 
-const appSource = "app space/src/main/java/demo/App.java"
+const appSource = "app space/custom java/demo/App.java"
 
 func createProject(t *testing.T, root string) {
 	const project = `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>`
@@ -248,7 +261,10 @@ func createProject(t *testing.T, root string) {
 	}
 	write(t, root, "app space/pom.xml", project+parent+`
       <artifactId>app</artifactId>
-      <build><outputDirectory>${project.build.directory}/custom classes</outputDirectory></build>
+      <build><outputDirectory>${project.build.directory}/custom classes</outputDirectory>
+        <sourceDirectory>${project.basedir}/custom java</sourceDirectory>
+        <resources><resource><directory>${project.basedir}/extra resources</directory></resource></resources>
+      </build>
       <dependencies>
         <dependency><groupId>org.springframework.boot</groupId>
            <artifactId>spring-boot-starter</artifactId><version>3.5.16</version></dependency>
@@ -256,6 +272,8 @@ func createProject(t *testing.T, root string) {
         <dependency><groupId>org.wincfixture</groupId><artifactId>empty</artifactId><version>1.0.0</version></dependency>
       </dependencies></project>`)
 	writeMarker(t, root, "OLD")
+	write(t, root, "app space/extra resources/message.txt", "OLD")
+	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper {}")
 	write(t, root, appSource, `package demo;
 
 import java.nio.file.Path;
@@ -272,6 +290,7 @@ public class App {
         app.setWebApplicationType(WebApplicationType.NONE);
         try (ConfigurableApplicationContext ctx = app.run(args)) {
             System.out.println("WINC_TEST_VERSION=" + Marker.value());
+            System.out.println("WINC_TEST_RESOURCE=" + new String(App.class.getResourceAsStream("/message.txt").readAllBytes()));
             System.out.println("WINC_TEST_CWD=" + Path.of("").toRealPath());
             System.out.println("WINC_TEST_PROFILES=" + String.join(",", ctx.getEnvironment().getActiveProfiles()));
             System.out.println("WINC_TEST_JVM=" + System.getProperty("winc.test.jvm"));
@@ -286,7 +305,7 @@ public class App {
     "version": 1, "defaultApp": "app",
     "apps": [{
         "id": "app", "label": "Fixture App", "module": "app space",
-        "mainClass": "demo.App", "workingDirectory": "run here",
+        "mainClass": "demo.App", "mainSource": "custom java/demo/App.java", "workingDirectory": "run here",
         "profiles": ["fixture"], "mavenProfiles": [],
         "jvmArgs": ["-Dwinc.test.jvm=one property value"],
         "args": ["first", "one value", ""]

@@ -16,4 +16,4 @@ Reactor 仍导出 `runtime`。原有的输出目录查询用同一组 Profile，
 
 ## Consequences
 
-仍调用两次 Maven，第二次解析的 XML 多于单个目录名。`go test -tags=integration -run TestSystemScope ./...` 在隔离仓库以真实 JAR 验证含空格路径、Profile 开关、空模块和依赖范围。
+仍调用两次 Maven，第二次解析的 XML 多于单个目录名。不会聚合仅在兄弟模块声明的本地驱动。Windows、Ubuntu 矩阵单独执行 `go test -v -tags=integration -count=1 -run '^TestSystemScope$' ./cmd/...`，在隔离仓库以真实 JAR 验证含空格路径、Profile 开关、空模块和依赖范围。仅测试 `./tests/...` 不会执行此用例。
