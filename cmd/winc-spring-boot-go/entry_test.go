@@ -48,6 +48,7 @@ func TestKotlinFacadeSelection(t *testing.T) {
 	}
 	if err := os.WriteFile(file, []byte(`// @file:JvmName("IgnoreMe")
 /* Previous name:
+/* example /* nested */ */
 @file:JvmName("EntryKt")
 */
 @file:JvmName("Application")
@@ -70,6 +71,7 @@ fun main() {}`), 0o600); err != nil {
 	}
 	if err := os.WriteFile(file, []byte(`@file:JvmName("Different")
 package two
+/* /* test */ fun main() {} */
 val sample = """fun main() {}"""
 class Example { fun main() {} }`), 0o600); err != nil {
 		t.Fatal(err)
