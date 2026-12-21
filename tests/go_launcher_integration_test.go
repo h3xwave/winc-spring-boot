@@ -1,0 +1,281 @@
+//go:build integration
+
+package tests
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGoLauncher(t *testing.T) {
+	repo, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// go test runs in tests/, but CI supplies paths relative to the checkout.
+	pathEnv := func(key string) string {
+		path := os.Getenv(key)
+		if path != "" && !filepath.IsAbs(path) {
+			return filepath.Join(repo, path)
+		}
+		return path
+	}
+	base := t.TempDir()
+	binary := pathEnv("WINC_TEST_BINARY")
+	if binary == "" {
+		binary = filepath.Join(base, "winc-spring-boot-go")
+		if runtime.GOOS == "windows" {
+			binary += ".exe"
+		}
+		run(t, repo, "go", "build", "-o", binary, "./cmd/winc-spring-boot-go")
+	}
+	data, err := os.ReadFile(filepath.Join(repo, "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct{ Version string }
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	version := strings.TrimSpace(run(t, filepath.Dir(binary), binary, "--version"))
+	if want := "winc-spring-boot-go " + manifest.Version; version != want {
+		t.Fatalf("launcher version %q; want %q", version, want)
+	}
+
+	root, local := filepath.Join(base, "reactor root"), filepath.Join(base, "Maven local")
+	createProject(t, root)
+	if seed := pathEnv("WINC_TEST_SEED_REPO"); seed != "" {
+		// Do not copy symlinks that could redirect Maven writes into the seed.
+		if err := os.CopyFS(local, struct{ fs.FS }{os.DirFS(seed)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("LOCALAPPDATA", base)
+	t.Setenv("XDG_CACHE_HOME", base)
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", base)
+	}
+	t.Setenv("MAVEN_ARGS", "")
+	t.Setenv("MAVEN_OPTS", `-Dmaven.repo.local="`+local+`"`)
+	seedMaven(t, root, local)
+	installed := filepath.Join(local, "org/wincfixture/lib/1.0.0/lib-1.0.0.jar")
+	old := installedMarker(t, installed)
+	if !bytes.Contains(old, []byte("OLD")) || bytes.Contains(old, []byte("NEW")) {
+		t.Fatal("local dependency is not OLD")
+	}
+	if err := os.RemoveAll(filepath.Join(root, "lib/target")); err != nil {
+		t.Fatal(err)
+	}
+	writeMarker(t, root, "NEW")
+
+	discovered := run(t, root, binary, "discover", "--root", root)
+	if !slices.Contains(strings.Split(discovered, "\n"), "app\tFixture App") {
+		t.Fatalf("missing configured app:\n%s", discovered)
+	}
+	output := run(t, root, binary, "run", "--root", root, "--file", filepath.Join(root, appSource))
+	lines := strings.Split(output, "\n")
+	for _, want := range []string{
+		"WINC_TEST_VERSION=NEW", "WINC_TEST_PROFILES=fixture",
+		"WINC_TEST_JVM=one property value", "WINC_TEST_ARGS=first|one value|",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("missing marker %q:\n%s", want, output)
+		}
+	}
+	var paths []string
+	for _, line := range lines {
+		if path, ok := strings.CutPrefix(line, "WINC_TEST_CWD="); ok {
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) != 1 {
+		t.Fatalf("expected one working directory:\n%s", output)
+	}
+	got, err := os.Stat(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, err := os.Stat(filepath.Join(root, "run here")); err != nil || !os.SameFile(got, want) {
+		t.Fatalf("wrong application working directory: %s", paths[0])
+	}
+	if info, err := os.Stat(filepath.Join(root, "app space/target/custom classes/demo/App.class")); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("missing application class in custom Maven output: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(root, "empty/target/classes")); !os.IsNotExist(err) {
+		t.Fatalf("empty module should have no classes directory: %v", err)
+	}
+	if !bytes.Equal(installedMarker(t, installed), old) {
+		t.Fatal("launch overwrote the installed OLD JAR")
+	}
+}
+
+func run(t *testing.T, dir, program string, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Dir = dir
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", cmd, err, out)
+	}
+	return strings.ReplaceAll(string(out), "\r\n", "\n")
+}
+
+func seedMaven(t *testing.T, root, local string) {
+	t.Helper()
+	java, mvn := "java", "mvn"
+	if runtime.GOOS == "windows" {
+		java, mvn = "java.exe", "mvn.cmd"
+	}
+	if jdk := os.Getenv("JAVA_HOME"); jdk != "" {
+		java = filepath.Join(jdk, "bin", java)
+	}
+	home := os.Getenv("MAVEN_HOME")
+	if home == "" {
+		home = os.Getenv("M2_HOME")
+	}
+	if home == "" {
+		path, err := exec.LookPath(mvn)
+		if err != nil {
+			t.Fatalf("set MAVEN_HOME to an installed Maven 3.x distribution: %v", err)
+		}
+		path, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		home = filepath.Dir(filepath.Dir(path))
+	}
+	home, err := filepath.Abs(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAVEN_HOME", home)
+	jars, err := filepath.Glob(filepath.Join(home, "boot/plexus-classworlds-*.jar"))
+	if err != nil || len(jars) != 1 {
+		t.Fatalf("expected one Maven classworlds JAR under %s, got %v: %v", home, jars, err)
+	}
+	args := []string{
+		"-classpath", jars[0], "-Dclassworlds.conf=" + filepath.Join(home, "bin/m2.conf"),
+		"-Dmaven.home=" + home, "-Dmaven.multiModuleProjectDirectory=" + root,
+		"-Dmaven.repo.local=" + local, "org.codehaus.plexus.classworlds.launcher.Launcher",
+		"--batch-mode", "--no-transfer-progress",
+	}
+	if os.Getenv("WINC_TEST_OFFLINE") == "1" {
+		write(t, root, ".mvn/maven.config", "--offline\n")
+		args = append(args, "--offline")
+	}
+	run(t, root, java, append(args, "-pl", "lib", "-am", "install", "-DskipTests")...)
+}
+
+func installedMarker(t *testing.T, jar string) []byte {
+	t.Helper()
+	archive, err := zip.OpenReader(jar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	data, err := fs.ReadFile(archive, "samplelib/Marker.class")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func write(t *testing.T, root, name, content string) {
+	t.Helper()
+	path := filepath.Join(root, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeMarker(t *testing.T, root, value string) {
+	const marker = `package samplelib; public class Marker { public static String value() { return "%s"; } }`
+	write(t, root, "lib/src/main/java/samplelib/Marker.java", fmt.Sprintf(marker, value))
+}
+
+const appSource = "app space/src/main/java/demo/App.java"
+
+func createProject(t *testing.T, root string) {
+	const project = `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>`
+	const parent = `<parent><groupId>org.wincfixture</groupId><artifactId>parent</artifactId>
+      <version>1.0.0</version><relativePath>../pom.xml</relativePath></parent>`
+	write(t, root, "pom.xml", project+`
+      <groupId>org.wincfixture</groupId><artifactId>parent</artifactId><version>1.0.0</version>
+      <packaging>pom</packaging>
+      <modules><module>lib</module><module>empty</module><module>app space</module></modules>
+      <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+      </properties>
+      <build><plugins><plugin><groupId>org.apache.maven.plugins</groupId>
+      <artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version>
+      </plugin></plugins></build></project>`)
+	for _, module := range []string{"lib", "empty"} {
+		write(t, root, module+"/pom.xml", project+parent+"<artifactId>"+module+"</artifactId></project>")
+	}
+	write(t, root, "app space/pom.xml", project+parent+`
+      <artifactId>app</artifactId>
+      <build><outputDirectory>${project.build.directory}/custom classes</outputDirectory></build>
+      <dependencies>
+        <dependency><groupId>org.springframework.boot</groupId>
+           <artifactId>spring-boot-starter</artifactId><version>3.5.16</version></dependency>
+        <dependency><groupId>org.wincfixture</groupId><artifactId>lib</artifactId><version>1.0.0</version></dependency>
+        <dependency><groupId>org.wincfixture</groupId><artifactId>empty</artifactId><version>1.0.0</version></dependency>
+      </dependencies></project>`)
+	writeMarker(t, root, "OLD")
+	write(t, root, appSource, `package demo;
+
+import java.nio.file.Path;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import samplelib.Marker;
+
+@SpringBootApplication(proxyBeanMethods = false)
+public class App {
+    public static void main(String[] args) throws Exception {
+        SpringApplication app = new SpringApplication(App.class);
+        app.setWebApplicationType(WebApplicationType.NONE);
+        try (ConfigurableApplicationContext ctx = app.run(args)) {
+            System.out.println("WINC_TEST_VERSION=" + Marker.value());
+            System.out.println("WINC_TEST_CWD=" + Path.of("").toRealPath());
+            System.out.println("WINC_TEST_PROFILES=" + String.join(",", ctx.getEnvironment().getActiveProfiles()));
+            System.out.println("WINC_TEST_JVM=" + System.getProperty("winc.test.jvm"));
+            System.out.println("WINC_TEST_ARGS=" + String.join("|", args));
+        }
+    }
+}`)
+	if err := os.Mkdir(filepath.Join(root, "run here"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, ".winc/spring-boot-go.json", `{
+    "version": 1, "defaultApp": "app",
+    "apps": [{
+        "id": "app", "label": "Fixture App", "module": "app space",
+        "mainClass": "demo.App", "workingDirectory": "run here",
+        "profiles": ["fixture"], "mavenProfiles": [],
+        "jvmArgs": ["-Dwinc.test.jvm=one property value"],
+        "args": ["first", "one value", ""]
+    }]
+}`)
+}
