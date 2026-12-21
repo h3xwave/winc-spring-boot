@@ -378,8 +378,12 @@ else
   APPS=$(discover_apps)
   load_saved_default_app
   TARGET_SPEC=$(find_app_for_file "$APPS" "${SB_FILE:-}" "$SAVED_DEFAULT_APP")
-  if [ -z "$TARGET_SPEC" ]; then
-    TARGET_SPEC="$SAVED_DEFAULT_APP"
+  if [ -z "$TARGET_SPEC" ] && [ -n "$SAVED_DEFAULT_APP" ]; then
+    if printf '%s\n' "$APPS" | cut -f1 | grep -Fxq -e "$SAVED_DEFAULT_APP"; then
+      TARGET_SPEC="$SAVED_DEFAULT_APP"
+    else
+      printf '[Spring Boot] Saved entry point not found; ignoring it for this launch: %s\n' "$SAVED_DEFAULT_APP" >&2
+    fi
   fi
   if [ -z "$TARGET_SPEC" ]; then
     COUNT=$(printf '%s\n' "$APPS" | sed '/^$/d' | wc -l | tr -d ' ')

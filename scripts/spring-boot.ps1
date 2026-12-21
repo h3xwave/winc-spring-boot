@@ -905,9 +905,14 @@ if ($Action -eq 'run-file' -or $Action -eq 'debug-file') {
     }
     if ($null -eq $Target -and $ProjectEntry.ContainsKey('defaultApp') -and $ProjectEntry['defaultApp']) {
         $savedDefault = [string]$ProjectEntry['defaultApp']
-        $Target = Parse-AppDescriptor -Spec $savedDefault -RootNorm $RootNorm
+        foreach ($app in $apps) {
+            if ($app.Value -ceq $savedDefault) {
+                $Target = $app
+                break
+            }
+        }
         if ($null -eq $Target) {
-            Write-Warning "已保存的默认启动入口无效或模块已移动（$savedDefault），改为自动扫描。"
+            Write-Warning "未扫描到已保存的默认启动入口（$savedDefault），本次忽略该配置。"
         }
     }
     if ($null -eq $Target) {
