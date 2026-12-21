@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -28,7 +29,8 @@ func isSource(path string) bool {
 
 func readSource(path string) (string, error) {
 	b, err := os.ReadFile(path)
-	if err != nil {
+	// A configured Java subclass can inherit main without naming it here.
+	if err != nil || (!bytes.Contains(b, []byte("main")) && !bytes.Contains(b, []byte("extends"))) {
 		return "", err
 	}
 	if strings.EqualFold(filepath.Ext(path), ".kt") {
