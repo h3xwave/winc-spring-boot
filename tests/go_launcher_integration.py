@@ -148,6 +148,9 @@ def main():
     parser.add_argument("--offline", action="store_true")
     opts = parser.parse_args()
     binary = opts.binary.resolve(strict=True)
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "plugin.json").read_text(encoding="utf-8"))
+    version = run([str(binary), "--version"], os.environ.copy(), binary.parent).strip()
+    require(version == f"winc-spring-boot-go {manifest['version']}", "Plugin / launcher version mismatch", version)
     home = maven_home()
     with tempfile.TemporaryDirectory(prefix="winc go integration ") as tmp:
         base = Path(tmp).resolve()
