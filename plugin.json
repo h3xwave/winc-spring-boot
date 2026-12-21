@@ -10,7 +10,8 @@
   "description": "%plugin.description%",
   "platforms": [
     "windows",
-    "linux"
+    "linux",
+    "macos"
   ],
   "permissions": [
     {

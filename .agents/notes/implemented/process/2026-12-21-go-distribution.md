@@ -16,4 +16,4 @@ Status: implemented
 
 ## Consequences
 
-用户选择平台包、解压并配置 PATH。发布者在审核通过后打标签；PR 不会创建 Release。通过核对工件目录、清单和 CLI 版本验证打包内容。
+用户选择平台包、解压并配置 PATH。发布者在审核通过后打标签；PR 不会创建 Release。通过核对工件目录、清单和 CLI 版本验证打包内容。macOS 使用 Intel 和 Apple Silicon 两套原生运行器，分别验证 Maven 启动，不做 Apple 公证。分开打包便于逐架构测试，代价是用户须选择相应架构。

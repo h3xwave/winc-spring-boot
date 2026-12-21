@@ -77,6 +77,12 @@ func binaries(root string) (tools, error) {
 	if err != nil {
 		return t, err
 	}
+	// Homebrew installs its wrapper in bin/ but the distribution in libexec/.
+	if _, err := os.Stat(filepath.Join(t.mavenHome, "boot")); errors.Is(err, fs.ErrNotExist) {
+		if st, err := os.Stat(filepath.Join(t.mavenHome, "libexec", "boot")); err == nil && st.IsDir() {
+			t.mavenHome = filepath.Join(t.mavenHome, "libexec")
+		}
+	}
 	boot := filepath.Join(t.mavenHome, "boot")
 	entries, err := os.ReadDir(boot)
 	if err != nil {
