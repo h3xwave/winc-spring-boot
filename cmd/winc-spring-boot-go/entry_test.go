@@ -201,3 +201,37 @@ fun main() {}`},
 		}
 	}
 }
+
+func TestUnconfiguredActiveMainDoesNotFallback(t *testing.T) {
+	root := workspace(t, twoApps)
+	for _, tc := range []struct{ name, source string }{
+		{"src/main/java/two/Other.java", "package two; class Other { public static void main(String[] args) {} }"},
+		{"src/main/kotlin/two/other.kt", "package two\nfun main() {}"},
+	} {
+		active := "lib/" + tc.name
+		entryFile(t, root, active, tc.source)
+		entryFile(t, root, "lib/src/main/java/two/Helper.java", "package two; class Helper { public static void main(int args) {} }")
+		const known = "lib/src/main/java/three/Server.java"
+		entryFile(t, root, known, "package three; class Server { public static void main(String... args) {} }")
+		for _, count := range []int{1, 2} {
+			p := project{Root: root, DefaultApp: "chosen", Apps: []app{
+				{ID: "chosen", Module: "lib", MainClass: "one.Server"},
+				{ID: "second", Module: "lib", MainClass: "three.Server"},
+			}[:count]}
+			if a, err := p.selectApp("", active); err == nil || !strings.Contains(err.Error(), "is not configured") {
+				t.Errorf("%s with %d profiles: got %v, %v", active, count, a, err)
+			}
+			if a, err := p.selectApp("", known); count == 2 && (err != nil || a.ID != "second") {
+				t.Errorf("known active main lost to default: %v, %v", a, err)
+			} else if count == 1 && err == nil {
+				t.Errorf("unconfigured second main silently selected %v", a)
+			}
+			if a, err := p.selectApp("chosen", active); err != nil || a.ID != "chosen" {
+				t.Errorf("explicit selection lost: %v, %v", a, err)
+			}
+			if a, err := p.selectApp("", "lib/src/main/java/two/Helper.java"); err != nil || a.ID != "chosen" {
+				t.Errorf("non-entry fallback lost: %v, %v", a, err)
+			}
+		}
+	}
+}

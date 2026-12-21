@@ -33,35 +33,53 @@ func (a app) sourcePaths() []string {
 	return paths
 }
 
-func activeKotlinMains(module, file string) ([]string, error) {
-	if !strings.EqualFold(filepath.Ext(file), ".kt") {
+func activeMains(module, file string, matches []app) ([]string, error) {
+	if !isSource(file) {
 		return nil, nil
 	}
-	for _, root := range kotlinRoots {
-		if rel, err := filepath.Rel(filepath.Join(module, root), file); err != nil || !filepath.IsLocal(rel) {
-			continue
+	roots := kotlinRoots
+	if strings.EqualFold(filepath.Ext(file), ".java") {
+		roots = []string{"src/main/java"}
+	}
+	inSources := false
+	for _, root := range roots {
+		if rel, err := filepath.Rel(filepath.Join(module, root), file); err == nil && filepath.IsLocal(rel) {
+			inSources = true
+			break
 		}
-		code, err := readSource(file)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+	}
+	if !inSources {
+		for _, a := range matches {
+			if a.MainSource != "" {
+				if rel, err := filepath.Rel(filepath.Join(module, a.MainSource), file); err == nil && rel == "." {
+					inSources = true
+					break
+				}
+			}
 		}
+	}
+	if !inSources {
+		return nil, nil
+	}
+	code, err := readSource(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(file), ".kt") {
+		// The facade name depends on the actual casing, not the editor's path.
+		file, err = filepath.EvalSymlinks(file)
 		if err != nil {
 			return nil, err
 		}
-		if runtime.GOOS == "windows" {
-			// The facade name depends on the actual casing, not the editor's path.
-			file, err = filepath.EvalSymlinks(file)
-			if err != nil {
-				return nil, err
-			}
-		}
-		return mainClasses(file, code), nil
 	}
-	return nil, nil
+	return mainClasses(file, code), nil
 }
 
 func matchActiveSource(module, file string, matches []app) ([]app, error) {
-	names, err := activeKotlinMains(module, file)
+	names, err := activeMains(module, file, matches)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +103,7 @@ func matchActiveSource(module, file string, matches []app) ([]app, error) {
 		}
 	}
 	if len(exact) == 0 && len(names) != 0 {
-		return nil, fmt.Errorf("active Kotlin main %s is not configured; choose an application explicitly", strings.Join(names, ", "))
+		return nil, fmt.Errorf("active main %s is not configured; choose an application explicitly in Spring Boot Config", strings.Join(names, ", "))
 	}
 	return exact, nil
 }

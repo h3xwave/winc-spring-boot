@@ -40,7 +40,7 @@ func TestGoLauncher(t *testing.T) {
 	}
 	binary := pathEnv("WINC_TEST_BINARY")
 	if binary == "" {
-		binary = filepath.Join(base, "winc-spring-boot-go")
+		binary = filepath.Join(base, "bin", "winc-spring-boot-go")
 		if runtime.GOOS == "windows" {
 			binary += ".exe"
 		}
@@ -73,6 +73,7 @@ func TestGoLauncher(t *testing.T) {
 		t.Setenv("HOME", base)
 	}
 	t.Setenv("MAVEN_ARGS", "")
+	t.Setenv("WINC_FIXTURE_PROFILE", "")
 	t.Setenv("MAVEN_OPTS", `-Dmaven.repo.local="`+local+`"`)
 	seedMaven(t, root, local)
 	installed := filepath.Join(local, "org/wincfixture/lib/1.0.0/lib-1.0.0.jar")
@@ -93,7 +94,7 @@ func TestGoLauncher(t *testing.T) {
 	lines := strings.Split(output, "\n")
 	for _, want := range []string{
 		"WINC_TEST_VERSION=NEW", "WINC_TEST_PROFILES=fixture",
-		"WINC_TEST_RESOURCE=OLD",
+		"WINC_TEST_RESOURCE=OLD", "WINC_TEST_DEPENDENCY=false",
 		"WINC_TEST_JVM=one property value", "WINC_TEST_ARGS=first|one value|",
 	} {
 		if !slices.Contains(lines, want) {
@@ -151,6 +152,44 @@ func TestGoLauncher(t *testing.T) {
 	if err != nil || !bytes.Contains(marker, []byte("CHANGED")) || strings.Contains(compiled, "WINC_TEST_VERSION=") {
 		t.Fatalf("expected updated classes without a second launch: %v %s", err, compiled)
 	}
+	// An ordinary Maven compile does not remove orphaned copied resources.
+	const removedResource = "app space/extra resources/discard.txt"
+	if err := os.Remove(filepath.Join(root, removedResource)); err != nil {
+		t.Fatal(err)
+	}
+	removed := exec.Command(binary, "reuse", "--root", root, "--app", "app")
+	if out, err := removed.CombinedOutput(); err == nil ||
+		!bytes.Contains(out, []byte("Maven clean separately")) || bytes.Contains(out, []byte("WINC_TEST_VERSION=")) {
+		t.Fatalf("expected clean guidance directly from reuse: %v %s", err, out)
+	}
+	refused := exec.Command(binary, "run", "--root", root, "--app", "app")
+	if out, err := refused.CombinedOutput(); err == nil ||
+		!bytes.Contains(out, []byte("Maven clean separately")) || bytes.Contains(out, []byte("WINC_TEST_VERSION=")) {
+		t.Fatalf("expected stale-output refusal before launch: %v %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "app space/target/custom classes/discard.txt")); err != nil {
+		t.Fatalf("launcher should not delete the stale output on behalf of the user: %v", err)
+	}
+	// Simulate the user explicitly clearing the Maven output directory.
+	if err := os.RemoveAll(filepath.Join(root, "app space/target")); err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, binary, "run", "--root", root, "--app", "app")
+	if _, err := os.Stat(filepath.Join(root, "app space/target/custom classes/discard.txt")); !os.IsNotExist(err) {
+		t.Fatalf("deleted resource reappeared after clean: %v", err)
+	}
+	run(t, root, binary, "reuse", "--root", root, "--app", "app")
+
+	// Maven itself should resolve a different classpath after activation.
+	t.Setenv("WINC_FIXTURE_PROFILE", "on")
+	rejectReuse("environment-activated Maven profile")
+	if out := run(t, root, binary, "run", "--root", root, "--app", "app"); !strings.Contains(out, "WINC_TEST_DEPENDENCY=true") {
+		t.Fatalf("Maven did not activate the environment-selected dependency: %s", out)
+	}
+	if out := run(t, root, binary, "reuse", "--root", root, "--app", "app"); !strings.Contains(out, "WINC_TEST_DEPENDENCY=true") {
+		t.Fatalf("reuse did not use the rebuilt classpath: %s", out)
+	}
+
 }
 
 func run(t *testing.T, dir, program string, args ...string) string {
@@ -275,9 +314,15 @@ func createProject(t *testing.T, root string) {
            <artifactId>spring-boot-starter</artifactId><version>3.5.16</version></dependency>
         <dependency><groupId>org.wincfixture</groupId><artifactId>lib</artifactId><version>1.0.0</version></dependency>
         <dependency><groupId>org.wincfixture</groupId><artifactId>empty</artifactId><version>1.0.0</version></dependency>
-      </dependencies></project>`)
+      </dependencies>
+      <profiles><profile><id>env-fixture</id><activation><property>
+        <name>env.WINC_FIXTURE_PROFILE</name><value>on</value>
+      </property></activation><dependencies><dependency>
+        <groupId>org.apache.commons</groupId><artifactId>commons-lang3</artifactId><version>3.12.0</version>
+      </dependency></dependencies></profile></profiles></project>`)
 	writeMarker(t, root, "OLD")
 	write(t, root, "app space/extra resources/message.txt", "OLD")
+	write(t, root, "app space/extra resources/discard.txt", "removed in test")
 	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper {}")
 	write(t, root, appSource, `package demo;
 
@@ -295,6 +340,7 @@ public class App {
         app.setWebApplicationType(WebApplicationType.NONE);
         try (ConfigurableApplicationContext ctx = app.run(args)) {
             System.out.println("WINC_TEST_VERSION=" + Marker.value());
+            System.out.println("WINC_TEST_DEPENDENCY=" + (App.class.getResource("/org/apache/commons/lang3/StringUtils.class") != null));
             System.out.println("WINC_TEST_RESOURCE=" + new String(App.class.getResourceAsStream("/message.txt").readAllBytes()));
             System.out.println("WINC_TEST_CWD=" + Path.of("").toRealPath());
             System.out.println("WINC_TEST_PROFILES=" + String.join(",", ctx.getEnvironment().getActiveProfiles()));

@@ -304,7 +304,7 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	}
 	defer os.RemoveAll(temp)
 
-	cache, cacheErr := m.reuseCache(app)
+	cache, cacheErr := openReuseCache(root, t, app)
 	if mode == "reuse" {
 		if cacheErr == nil {
 			if cp, err := cache.load(app); err == nil {
@@ -314,7 +314,18 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 				return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
 			}
 		}
+		if cache.file != "" {
+			if err := cache.guardDeletedSources(); err != nil {
+				return err
+			}
+		}
 		return errors.New("no valid cached Maven build; use run to rebuild before reuse")
+	}
+
+	if cache.file != "" {
+		if err := cache.guardDeletedSources(); err != nil {
+			return err
+		}
 	}
 
 	// Maven's reactor resolves the workspace dependencies when compile and the
@@ -322,36 +333,16 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	// lists or mixing exports from simultaneous calls.
 	export := "." + filepath.Base(temp) + ".classpath"
 	defer cleanReactorExports(root, export)
-	// The effective model can contain secrets. Only export the selected module,
-	// to the private launch directory, and remove it before starting Java.
-	outputFile := filepath.Join(temp, "project.xml")
-	evaluate := append([]string{"-N", "-f", filepath.Join(module, "pom.xml")}, profile...)
-	evaluate = append(evaluate, outputGoal, "-Dexpression=project", "-Doutput="+outputFile)
-	if err := m.command(ctx, evaluate...); err != nil {
-		return fmt.Errorf("Maven project lookup failed: %w", err)
-	}
-	b, err := os.ReadFile(outputFile)
+	model, err := m.effectiveModel(ctx, module, temp, profile)
 	if err != nil {
-		return fmt.Errorf("read Maven project: %w", err)
-	}
-	if err := os.Remove(outputFile); err != nil {
-		return fmt.Errorf("remove Maven project export: %w", err)
-	}
-	var model effectiveProject
-	if err := xml.Unmarshal(b, &model); err != nil {
-		return fmt.Errorf("parse Maven project: %w", err)
+		return err
 	}
 	if cacheErr == nil {
 		cacheErr = cache.beforeCompile(app, append(model.Resources, model.Source)...)
 	}
-	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
-		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
-	if err := m.command(ctx, build...); err != nil {
-		return fmt.Errorf("Maven compile/classpath export failed: %w", err)
-	}
-	runtimeCP, err := os.ReadFile(filepath.Join(module, "target", export))
+	runtimeCP, err := m.compileClasspath(ctx, module, export, build)
 	if err != nil {
-		return fmt.Errorf("Maven did not export the selected module's classpath: %w", err)
+		return err
 	}
 	classes, deps, err := model.classpath(runtimeCP)
 	if err != nil {
@@ -371,12 +362,54 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 		cp += string(os.PathListSeparator) + deps
 	}
 	if cacheErr == nil {
-		cacheErr = cache.save(m, app, cp)
+		cacheErr = cache.recordSources(cp)
+		if errors.Is(cacheErr, errBuildInputsChanged) {
+			return cacheErr
+		}
+		if cacheErr == nil {
+			cacheErr = cache.save(t, app, cp)
+		}
 	}
 	if cacheErr != nil {
 		fmt.Fprintf(stderr, "[Spring Boot] Fast restart unavailable: %v\n", cacheErr)
 	}
 	return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
+}
+
+// effectiveModel reads the selected module with the same Maven profiles as
+// the compile. The model is parsed and removed before starting the application.
+func (m maven) effectiveModel(ctx context.Context, module, temp string, profiles []string) (effectiveProject, error) {
+	var model effectiveProject
+	outputFile := filepath.Join(temp, "project.xml")
+	evaluate := append([]string{"-N", "-f", filepath.Join(module, "pom.xml")}, profiles...)
+	evaluate = append(evaluate, outputGoal, "-Dexpression=project", "-Doutput="+outputFile)
+	if err := m.command(ctx, evaluate...); err != nil {
+		return model, fmt.Errorf("Maven project lookup failed: %w", err)
+	}
+	b, err := os.ReadFile(outputFile)
+	if err != nil {
+		return model, fmt.Errorf("read Maven project: %w", err)
+	}
+	if err := os.Remove(outputFile); err != nil {
+		return model, fmt.Errorf("remove Maven project export: %w", err)
+	}
+	if err := xml.Unmarshal(b, &model); err != nil {
+		return model, fmt.Errorf("parse Maven project: %w", err)
+	}
+	return model, nil
+}
+
+func (m maven) compileClasspath(ctx context.Context, module, export string, build []string) ([]byte, error) {
+	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
+		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
+	if err := m.command(ctx, build...); err != nil {
+		return nil, fmt.Errorf("Maven compile/classpath export failed: %w", err)
+	}
+	cp, err := os.ReadFile(filepath.Join(module, "target", export))
+	if err != nil {
+		return nil, fmt.Errorf("Maven did not export the selected module's classpath: %w", err)
+	}
+	return cp, nil
 }
 
 func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, stdout, stderr io.Writer) error {

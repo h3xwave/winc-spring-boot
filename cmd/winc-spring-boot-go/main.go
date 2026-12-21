@@ -31,36 +31,15 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		fmt.Fprintln(stdout, "winc-spring-boot-go 0.1.0")
 		return nil
 	}
-	modes := []string{"discover", "run", "reuse", "debug", "compile-reload"}
-	if len(args) == 0 || !slices.Contains(modes, args[0]) {
-		return fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
-	}
-	mode := args[0]
-	flags := flag.NewFlagSet(mode, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	root := flags.String("root", ".", "Maven workspace")
-	var activeFile, appID string
-	var port int
-	var suspend bool
-	if mode == "debug" {
-		flags.IntVar(&port, "port", 5005, "local JDWP port")
-		flags.BoolVar(&suspend, "suspend", false, "wait for a debugger before main")
-	}
-	if mode != "discover" {
-		flags.StringVar(&activeFile, "file", "", "active source file")
-		flags.StringVar(&appID, "app", "", "explicit application id")
-	}
-	if err := flags.Parse(args[1:]); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected arguments to %s", mode)
-	}
-	p, err := readProject(*root)
+	request, err := parseInvocation(args)
 	if err != nil {
 		return err
 	}
-	if mode == "discover" {
+	p, err := readProject(request.root)
+	if err != nil {
+		return err
+	}
+	if request.mode == "discover" {
 		for _, app := range p.Apps {
 			if _, err := fmt.Fprintf(stdout, "%s\t%s\n", app.ID, app.Label); err != nil {
 				return err
@@ -68,17 +47,52 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		}
 		return nil
 	}
-	app, err := p.selectApp(appID, activeFile)
+	app, err := p.selectApp(request.appID, request.activeFile)
 	if err != nil {
 		return err
 	}
-	if mode == "debug" {
-		if err := app.enableDebug(port, suspend); err != nil {
+	if request.mode == "debug" {
+		if err := app.enableDebug(request.port, request.suspend); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "[Spring Boot] JDWP localhost:%d (suspend=%t)\n", port, suspend)
+		fmt.Fprintf(stdout, "[Spring Boot] JDWP localhost:%d (suspend=%t)\n", request.port, request.suspend)
 	}
-	return launch(ctx, p.Root, app, mode, stdout, stderr)
+	return launch(ctx, p.Root, app, request.mode, stdout, stderr)
+}
+
+type invocation struct {
+	mode, root, activeFile, appID string
+	port                          int
+	suspend                       bool
+}
+
+// parseInvocation is the boundary between a Winc manifest action and the
+// launcher. It does not read a project or start a process.
+func parseInvocation(args []string) (invocation, error) {
+	var request invocation
+	modes := []string{"discover", "run", "reuse", "debug", "compile-reload"}
+	if len(args) == 0 || !slices.Contains(modes, args[0]) {
+		return request, fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
+	}
+	request.mode = args[0]
+	flags := flag.NewFlagSet(request.mode, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&request.root, "root", ".", "Maven workspace")
+	if request.mode == "debug" {
+		flags.IntVar(&request.port, "port", 5005, "local JDWP port")
+		flags.BoolVar(&request.suspend, "suspend", false, "wait for a debugger before main")
+	}
+	if request.mode != "discover" {
+		flags.StringVar(&request.activeFile, "file", "", "active source file")
+		flags.StringVar(&request.appID, "app", "", "explicit application id")
+	}
+	if err := flags.Parse(args[1:]); err != nil {
+		return request, err
+	}
+	if flags.NArg() != 0 {
+		return request, fmt.Errorf("unexpected arguments to %s", request.mode)
+	}
+	return request, nil
 }
 
 func (a *app) enableDebug(port int, suspend bool) error {

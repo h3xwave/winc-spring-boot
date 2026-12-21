@@ -131,7 +131,7 @@ func (p project) selectApp(id string, file string) (app, error) {
 				matches = append(matches, a)
 			}
 		}
-		if len(matches) > 1 {
+		if isSource(file) {
 			if !filepath.IsAbs(file) {
 				file = filepath.Join(p.Root, file)
 			}

@@ -132,10 +132,10 @@ func discoverModule(root, module, declared string) ([]app, error) {
 				return nil
 			}
 			code, err := readSource(path)
-			if err != nil || declared == "" && !springBoot.MatchString(code) {
+			if err != nil {
 				return err
 			}
-			for _, name := range mainClasses(path, code) {
+			for _, name := range discoverSourceMains(path, code, declared) {
 				if declared == "" || declared == name {
 					rel, err := filepath.Rel(dir, path)
 					if err != nil {
@@ -154,4 +154,18 @@ func discoverModule(root, module, declared string) ([]app, error) {
 		add(declared, "")
 	}
 	return apps, nil
+}
+
+// A Java source file can declare several unrelated top-level classes. A
+// Spring marker in one declaration does not make the other classes Boot apps.
+func discoverSourceMains(path, code, declared string) []string {
+	if declared == "" {
+		if strings.EqualFold(filepath.Ext(path), ".java") {
+			return javaEntries(code, false, true)
+		}
+		if !springBoot.MatchString(code) {
+			return nil
+		}
+	}
+	return mainClasses(path, code)
 }

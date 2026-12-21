@@ -39,7 +39,7 @@ func reuseFixture(t *testing.T) (maven, app, string) {
 
 func TestReuseCache(t *testing.T) {
 	m, a, cp := reuseFixture(t)
-	c, err := m.reuseCache(a)
+	c, err := openReuseCache(m.root, m.tools, a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestReuseCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := c.save(m, a, cp); err != nil {
+		if err := c.save(m.tools, a, cp); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -60,7 +60,7 @@ func TestReuseCache(t *testing.T) {
 	}
 	a.JVMArgs, a.Args, a.Profiles = []string{"-Xmx256m"}, []string{"new args"}, []string{"dev"}
 	putReuseFile(t, filepath.Join(m.root, configFile), "changed runtime configuration")
-	fresh, err := m.reuseCache(a)
+	fresh, err := openReuseCache(m.root, m.tools, a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,14 +77,14 @@ func TestReuseRequiresMatchingBuild(t *testing.T) {
 	for _, change := range []string{"project", "id", "module", "main", "profile", "MAVEN_OPTS", "MAVEN_ARGS", "JDK", "settings", "jar", "removed jar", "removed class", "new output", "pom.xml", "lib/pom.xml", "module one/pom.xml", "lib/src/main/java/Api.java", ".mvn/maven.config", ".mvn/jvm.config", ".mvn/wrapper/maven-wrapper.properties"} {
 		t.Run(change, func(t *testing.T) {
 			m, a, cp := reuseFixture(t)
-			c, err := m.reuseCache(a)
+			c, err := openReuseCache(m.root, m.tools, a)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := c.beforeCompile(a); err != nil {
 				t.Fatal(err)
 			}
-			if err := c.save(m, a, cp); err != nil {
+			if err := c.save(m.tools, a, cp); err != nil {
 				t.Fatal(err)
 			}
 			paths := filepath.SplitList(cp)
@@ -124,7 +124,7 @@ func TestReuseRequiresMatchingBuild(t *testing.T) {
 			default:
 				putReuseFile(t, filepath.Join(m.root, change), "changed")
 			}
-			fresh, err := m.reuseCache(a)
+			fresh, err := openReuseCache(m.root, m.tools, a)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,30 +137,30 @@ func TestReuseRequiresMatchingBuild(t *testing.T) {
 
 func TestReuseRejectsUntrustedOrUnstableBuild(t *testing.T) {
 	m, a, cp := reuseFixture(t)
-	c, err := m.reuseCache(a)
+	c, err := openReuseCache(m.root, m.tools, a)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := c.beforeCompile(a); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.save(m, a, cp+string(os.PathListSeparator)+filepath.Join(m.root, "missing.jar")); err == nil {
+	if err := c.save(m.tools, a, cp+string(os.PathListSeparator)+filepath.Join(m.root, "missing.jar")); err == nil {
 		t.Fatal("accepted missing JAR as an empty module")
 	}
 	putReuseFile(t, filepath.Join(m.root, "pom.xml"), "edited during build")
-	if err := c.save(m, a, cp); err == nil {
+	if err := c.save(m.tools, a, cp); err == nil {
 		t.Fatal("saved a build despite changing inputs")
 	}
 	t.Setenv("XDG_CACHE_HOME", m.root)
 	t.Setenv("LOCALAPPDATA", m.root)
-	if _, err := m.reuseCache(a); err == nil {
+	if _, err := openReuseCache(m.root, m.tools, a); err == nil {
 		t.Fatal("trusted a cache inside the workspace")
 	}
 }
 
 func TestReuseInputScope(t *testing.T) {
 	m, a, cp := reuseFixture(t)
-	c, err := m.reuseCache(a)
+	c, err := openReuseCache(m.root, m.tools, a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,11 +168,11 @@ func TestReuseInputScope(t *testing.T) {
 	if err := c.beforeCompile(a, dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.save(m, a, cp); err != nil {
+	if err := c.save(m.tools, a, cp); err != nil {
 		t.Fatal(err)
 	}
 	putReuseFile(t, filepath.Join(c.root, "unrelated/src/main/java/Large.java"), "outside this classpath")
-	fresh, err := m.reuseCache(a)
+	fresh, err := openReuseCache(m.root, m.tools, a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestReuseRejectsDeletionDuringCompile(t *testing.T) {
 			m, a, cp := reuseFixture(t)
 			file := filepath.Join(m.root, rel, "message.txt")
 			putReuseFile(t, file, "OLD")
-			c, err := m.reuseCache(a)
+			c, err := openReuseCache(m.root, m.tools, a)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -217,12 +217,103 @@ func TestReuseRejectsDeletionDuringCompile(t *testing.T) {
 			if err := os.Remove(file); err != nil {
 				t.Fatal(err)
 			}
-			if err := c.save(m, a, cp); err == nil {
+			if err := c.save(m.tools, a, cp); err == nil {
 				t.Fatal("published stale output after deletion")
 			}
 			if _, err := c.load(a); err == nil {
 				t.Fatal("reused stale output after deletion")
 			}
 		})
+	}
+}
+
+func TestReuseProfileActivationInputs(t *testing.T) {
+	m, a, cp := reuseFixture(t)
+	name := "WINC_GO_TEST_ACTIVATION"
+	t.Setenv(name, "")
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+	pom := filepath.Join(m.root, a.Module, "pom.xml")
+	putReuseFile(t, pom, "<project><profiles><profile><activation><property><name>!env."+name+"</name></property><file><missing>activate.flag</missing></file></activation></profile></profiles></project>")
+	c, err := openReuseCache(m.root, m.tools, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.beforeCompile(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(m.tools, a, cp); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WINC_GO_TEST_UNREFERENCED", "unrelated change")
+	unrelated, err := openReuseCache(m.root, m.tools, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unrelated.load(a); err != nil {
+		t.Fatalf("unrelated env invalidates cache: %v", err)
+	}
+	t.Setenv(name, "")
+	empty, err := openReuseCache(m.root, m.tools, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := empty.load(a); err == nil {
+		t.Fatal("did not distinguish empty setting from absent activation variable")
+	}
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+	putReuseFile(t, filepath.Join(m.root, a.Module, "activate.flag"), "")
+	present, err := openReuseCache(m.root, m.tools, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := present.load(a); err == nil {
+		t.Fatal("accepted changed file activation state")
+	}
+	putReuseFile(t, pom, "<project><profiles><profile><activation><file><exists>"+"$"+"{custom}/activate.flag</exists></file></activation></profile></profiles></project>")
+	dynamic, err := openReuseCache(m.root, m.tools, a)
+	if err != nil || !dynamic.activationUnsupported {
+		t.Fatal("unresolved file activation should disable reuse without blocking build", err)
+	}
+}
+
+func TestRemovedInputRequiresOutputClear(t *testing.T) {
+	m, a, cp := reuseFixture(t)
+	source := filepath.Join(m.root, "lib/src/main/resources/removed.txt")
+	classes := filepath.SplitList(cp)[2]
+	putReuseFile(t, source, "OLD")
+	putReuseFile(t, filepath.Join(classes, "removed.txt"), "OLD")
+	c, err := openReuseCache(m.root, m.tools, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.beforeCompile(a); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.recordSources(cp); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	a.MavenProfiles = []string{"other"}
+	fresh, err := openReuseCache(m.root, m.tools, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fresh.guardDeletedSources(); err == nil || !strings.Contains(err.Error(), "Maven clean separately") {
+		t.Fatalf("deletion provenance was lost with cache-key change: %v", err)
+	}
+	if _, err = os.Stat(filepath.Join(classes, "removed.txt")); err != nil {
+		t.Fatal("preflight must not remove old Maven output", err)
+	}
+	if err = os.RemoveAll(classes); err != nil {
+		t.Fatal(err)
+	}
+	if err = fresh.guardDeletedSources(); err != nil {
+		t.Fatalf("Maven output explicitly cleared: %v", err)
 	}
 }
