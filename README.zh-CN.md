@@ -26,6 +26,8 @@ Winc 插件 `h3xwave.spring-boot-go` 可发现并启动 Spring Boot 应用。打
 
 「启动」优先匹配当前主类文件，再匹配所在模块及适用的默认入口。也可点击「选择应用」指定入口。未提供配置时，按 Maven 模块读取 Boot 插件的 `mainClass` 或 `start-class`，无声明则扫描 `src/main/java` 和 `src/main/kotlin`。仅由 Profile 启用的模块和非标准源码目录建议显式配置。
 
+按 `Ctrl+Alt+R` 启动、`Ctrl+Alt+D` 调试，或右键 Java/Kotlin 文件。调试只监听本机回环地址，默认端口 `5005`。在「选择应用」调整端口和是否等待附加，用远程 JVM 调试器连接 `localhost`。远程主机请使用端口转发。
+
 「快速重跑」(`reuse`) 在普通启动后复用已校验的构建，跳过 Maven。它会检查项目源码、构建配置、Profile、输出和依赖是否与用户缓存一致。修改代码或外部输入（如工作区外的父 POM）后请重新「启动」。仅调整运行参数不必重新构建。
 
 Maven 编译项目并导出运行时类路径。启动器用相同的 Maven Profile 获取目标模块的有效模型，读取输出目录和直接声明的 `system` JAR，不引入 `provided` 或测试依赖。启动前会校验主类源码与字节码。源码不在常规位置时，设置 `mainSource` 为相对模块目录的 Java 或 Kotlin 文件路径。

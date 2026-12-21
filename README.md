@@ -48,6 +48,8 @@ Use `"module": "."` for an application in the root module. Paths in the example 
 
 **Run** prefers the active main source, then its module and a matching default. Use **Choose application** to select explicitly. Without a configuration file, the launcher follows Maven modules, looks for Boot plugin `mainClass` or `start-class`, then scans `src/main/java` and `src/main/kotlin` for Spring Boot mains. Use explicit configuration for profile-only modules or nonstandard source layouts.
 
+Use `Ctrl+Alt+R` to run or `Ctrl+Alt+D` to debug, or right-click a Java/Kotlin file. **Debug** enables JDWP on loopback only (port `5005` by default). Set the port and whether to wait for attachment in the chooser, then attach a remote JVM debugger to `localhost`. For a remote host, use port forwarding.
+
 **Fast restart** (`reuse`) skips Maven after a successful run. It checks project sources, build settings, profiles, outputs and dependencies against a per-user snapshot. Use **Run** after edits or external changes (e.g. a parent POM outside this workspace). Runtime arguments can change without rebuilding.
 
 Maven compiles the reactor and exports the runtime classpath. The launcher reads the output directory and direct `system` JARs from the selected module's effective model with the same Maven profiles. `provided` and test dependencies stay out. The entry must still have matching source and bytecode. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.

@@ -4,5 +4,8 @@
   "input.app": "Application",
   "command.run": "Spring Boot (Go): Run",
   "command.selected": "Spring Boot (Go): Choose application",
-  "command.reuse": "Fast restart"
+  "command.reuse": "Fast restart",
+  "setting.debugPort": "JDWP port (loopback)",
+  "setting.debugSuspend": "Wait for debugger",
+  "command.debug": "Debug (JDWP)"
 }
