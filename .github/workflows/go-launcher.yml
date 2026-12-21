@@ -14,7 +14,7 @@ on:
       - 'plugin.json'
       - 'locales/**'
       - 'README*.md'
-      - 'tests/go_launcher_integration.py'
+      - 'tests/**'
   workflow_dispatch:
 
 permissions:
@@ -63,7 +63,9 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Run real Maven reactor and Spring Boot
-        run: python tests/go_launcher_integration.py --binary dist/${{ matrix.binary }}
+        env:
+          WINC_TEST_BINARY: dist/${{ matrix.binary }}
+        run: go test -tags=integration -count=1 -timeout 10m ./tests/...
       - uses: actions/upload-artifact@v6
         with:
           name: winc-spring-boot-go-${{ steps.plugin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
