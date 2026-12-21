@@ -781,6 +781,21 @@ function Join-ClasspathEntries {
     return ($items.ToArray() -join ';')
 }
 
+function Join-BuildToolArgs {
+    param([string[]]$Items, [string]$Tool)
+    # Both Plexus and Gradle split this one option a second time. Quote literal apostrophes separately.
+    $words = foreach ($item in $Items) {
+        if ($item -and $item -notmatch '[\s''"]' -and !$item.EndsWith('\')) { $item }
+        else { "'" + $item.Replace("'", "'`"'`"'") + "'" }
+    }
+    $text = $words -join ' '
+    # Legacy native argument passing (including .cmd/.bat) strips embedded double quotes.
+    $mode = Get-Variable PSNativeCommandArgumentPassing -ValueOnly -ErrorAction SilentlyContinue
+    if ($mode -eq 'Standard' -or ($mode -eq 'Windows' -and $Tool -match '\.exe$')) { return $text }
+    if ($text.Contains('"')) { return '"' + ($text -replace '(\\*)"', '$1$1""') + '"' }
+    return $text
+}
+
 function ConvertTo-JavaArgString {
     param([string]$Value)
     $escaped = $Value.Replace('\', '\\').Replace('"', '\"').Replace("`r", '\r').Replace("`n", '\n').Replace("`t", '\t')
@@ -1014,10 +1029,10 @@ if ($Target.BuildTool -eq 'maven') {
         if ($IsDebug) { $allJvm += $JdwpArg }
         if ($JvmArgsList.Count -gt 0) { $allJvm += $JvmArgsList }
         if ($allJvm.Count -gt 0) {
-            $mvnArgs += ('-Dspring-boot.run.jvmArguments=' + ($allJvm -join ' '))
+            $mvnArgs += ('-Dspring-boot.run.jvmArguments=' + (Join-BuildToolArgs $allJvm $mvn))
         }
         if ($AppArgsList.Count -gt 0) {
-            $mvnArgs += ('-Dspring-boot.run.arguments=' + ($AppArgsList -join ' '))
+            $mvnArgs += ('-Dspring-boot.run.arguments=' + (Join-BuildToolArgs $AppArgsList $mvn))
         }
         if ($BuildProfiles) {
             $mvnArgs += "-P$BuildProfiles"
@@ -1215,7 +1230,7 @@ if ($Target.BuildTool -eq 'maven') {
     if ($IsDebug) { $allJvm += $JdwpArg }
     if ($JvmArgsList.Count -gt 0) { $allJvm += $JvmArgsList }
     if ($AppArgsList.Count -gt 0) {
-        $gradleArgs += ('--args=' + ($AppArgsList -join ' '))
+        $gradleArgs += ('--args=' + (Join-BuildToolArgs $AppArgsList $gradle))
     }
 
     $initScript = $null
