@@ -1,0 +1,119 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// Exercise the JavaExec contract of bootRun with real Gradle and no plugin downloads.
+func TestGradleLaunch(t *testing.T) {
+	if _, err := exec.LookPath("gradle"); err != nil {
+		t.Fatal("integration requires Gradle on PATH")
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "Gradle root")
+	for _, key := range []string{"TEMP", "TMP", "TMPDIR"} {
+		t.Setenv(key, root)
+	}
+	t.Setenv("GRADLE_USER_HOME", filepath.Join(base, "gradle home"))
+	write := func(path, contents string) {
+		t.Helper()
+		file := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("settings.gradle", `rootProject.name = 'fixture'
+include 'service', 'lib'
+project(':service').projectDir = file('apps/my app')`)
+	// A persistent daemon can still write to its cache after --stop returns on Windows.
+	write("gradle.properties", "org.gradle.daemon=false\norg.gradle.configuration-cache=true\n")
+	write("build.gradle", `allprojects {
+    apply plugin: 'java'
+    tasks.register('bootRun', JavaExec) {
+        mainClass = 'wrong.Default'
+        classpath = sourceSets.main.runtimeClasspath
+        dependsOn 'prepareLaunch'
+    }
+    tasks.register('prepareLaunch') {
+        doLast { println "PREPARE=" + project.path }
+    }
+}
+project(':service') { dependencies { implementation project(':lib') } }`)
+	write("run here/marker", "")
+	write("lib/src/main/java/Lib.java", "class Lib {}")
+	const source = `package demo;
+public class App {
+    public static void main(String[] args) {
+        System.out.println("APP=OLD|" + new java.io.File(System.getProperty("user.dir")).getName()
+            + "|" + System.getenv("SPRING_PROFILES_ACTIVE") + "|" + System.getProperty("marker")
+            + "|" + String.join("|", args));
+    }
+}`
+	const child = "apps/my app/src/main/java/demo/App.java"
+	write(child, source)
+	write("src/main/java/demo/App.java", strings.Replace(source, "OLD", "ROOT", 1))
+	a := app{ID: "fixture", Module: "apps/my app", MainClass: "demo.App", WorkingDirectory: "run here",
+		Profiles: []string{"local", "test"}, JVMArgs: []string{"-Dmarker=one value"},
+		Args: []string{"first", "two words", `${literal} & %PATH%`, ""}}
+	launch := func(mode string, wantErr bool, markers ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		err := gradleLaunch(context.Background(), root, a, mode, &out, &out)
+		if (err != nil) != wantErr {
+			t.Fatalf("%s: %v\n%s", mode, err, out.String())
+		}
+		for _, marker := range markers {
+			if !strings.Contains(out.String(), marker) {
+				t.Fatalf("%s missing %q\n%s", mode, marker, out.String())
+			}
+		}
+		return out.String()
+	}
+	const expected = "APP=OLD|run here|local,test|one value|first|two words|${literal} & %PATH%|"
+	launch("reuse", true, "No compiled demo.App")
+	if runtime.GOOS == "windows" {
+		write("gradlew.bat", "@echo WRAPPER_USED\r\n@gradle %*\r\n")
+	} else {
+		write("gradlew", "#!/bin/sh\necho WRAPPER_USED\nexec gradle \"$@\"\n")
+		if err := os.Chmod(filepath.Join(root, "gradlew"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launch("run", false, "WRAPPER_USED", "PREPARE=:service", expected)
+	write(child, "invalid Java")
+	if err := gradleLaunch(context.Background(), root, a, "reuse", os.Stdout, os.Stderr); err == nil || !strings.Contains(err.Error(), "main source") {
+		t.Fatalf("stale source accepted: %v", err)
+	}
+	write(child, source+"\ninvalid Java")
+	write("lib/src/main/java/Lib.java", "invalid Java")
+	if out := launch("reuse", false, expected); strings.Contains(out, "PREPARE=") {
+		t.Fatalf("reuse executed another task:\n%s", out)
+	}
+	write("lib/src/main/java/Lib.java", "class Lib {}")
+	write(child, strings.Replace(source, "OLD", "NEW", 1))
+	if out := launch("compile-reload", false, ":service:classes"); strings.Contains(out, "APP=") {
+		t.Fatalf("compile-reload launched an application:\n%s", out)
+	}
+	launch("reuse", false, "APP=NEW|")
+	a.Module, a.WorkingDirectory = ".", ""
+	a.JVMArgs = append(a.JVMArgs, "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:0")
+	out := launch("debug", false, "Listening for transport dt_socket", "APP=ROOT|Gradle root|")
+	if strings.Count(out, "APP=") != 1 {
+		t.Fatalf("root task selected more than one app:\n%s", out)
+	}
+}

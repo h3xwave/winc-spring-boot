@@ -15,6 +15,7 @@ const configFile = ".winc/spring-boot-go.json"
 
 type project struct {
 	Root       string `json:"-"`
+	Gradle     bool   `json:"-"`
 	Version    int    `json:"version"`
 	DefaultApp string `json:"defaultApp"`
 	Apps       []app  `json:"apps"`
@@ -60,10 +61,20 @@ func readProject(root string) (*project, error) {
 		return nil, err
 	}
 	p := &project{Root: root}
+	if st, err := os.Stat(filepath.Join(root, "pom.xml")); err != nil || !st.Mode().IsRegular() {
+		if !isGradleRoot(root) {
+			return nil, fmt.Errorf("no Maven or Gradle build at %s", root)
+		}
+		p.Gradle = true
+	}
 	file := filepath.Join(root, filepath.FromSlash(configFile))
 	// A dangling config symlink is a broken configuration, not permission to scan.
 	if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
-		p.Apps, err = discoverMaven(root)
+		if p.Gradle {
+			p.Apps, err = discoverGradle(root)
+		} else {
+			p.Apps, err = discoverMaven(root)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -72,9 +83,6 @@ func readProject(root string) (*project, error) {
 		}
 	} else if err := readConfig(file, p); err != nil {
 		return nil, err
-	}
-	if st, err := os.Stat(filepath.Join(root, "pom.xml")); err != nil || !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("Maven workspace has no pom.xml: %s", root)
 	}
 	seen := make(map[string]bool)
 	for i := range p.Apps {
@@ -124,7 +132,7 @@ func (p project) selectApp(id string, file string) (app, error) {
 		}
 		return app{}, fmt.Errorf("unknown application %q; use discover for available ids", id)
 	}
-	if module, found := containingModule(p.Root, file); found {
+	if module, found := p.containingModule(file); found {
 		var matches []app
 		for _, a := range p.Apps {
 			rel, err := filepath.Rel(filepath.Join(p.Root, module), filepath.Join(p.Root, a.Module))
@@ -168,9 +176,10 @@ func (p project) selectApp(id string, file string) (app, error) {
 	return app{}, errors.New("no application selected; choose an application or set defaultApp")
 }
 
-// Stop at the nearest Maven module. A non-runnable sibling must not be
+// Stop at the nearest module. A non-runnable sibling must not be
 // mistaken for a root application just because its directory is nested.
-func containingModule(root, file string) (string, bool) {
+func (p project) containingModule(file string) (string, bool) {
+	root := p.Root
 	if file == "" {
 		return "", false
 	}
@@ -182,7 +191,12 @@ func containingModule(root, file string) (string, bool) {
 		if err != nil || !filepath.IsLocal(rel) {
 			return "", false
 		}
-		if st, err := os.Stat(filepath.Join(dir, "pom.xml")); err == nil && st.Mode().IsRegular() {
+		if p.Gradle {
+			// A subproject can be configured entirely by the root build.
+			if isGradleRoot(dir) || slices.ContainsFunc(p.Apps, func(a app) bool { return a.Module == rel }) {
+				return rel, true
+			}
+		} else if st, err := os.Stat(filepath.Join(dir, "pom.xml")); err == nil && st.Mode().IsRegular() {
 			return rel, true
 		}
 		if rel == "." || filepath.Dir(dir) == dir {

@@ -2,11 +2,11 @@
 
 [简体中文](README.zh-CN.md)
 
-Winc plugin `h3xwave.spring-boot-go` discovers and runs Spring Boot applications. Open a Maven root and choose **Run**. No configuration is required for conventional Java and Kotlin projects.
+Winc plugin `h3xwave.spring-boot-go` discovers and runs Spring Boot applications. Open a Maven or Gradle root and choose **Run**. No configuration is required for conventional Java and Kotlin projects.
 
 ## Installation
 
-1. Install Winc 0.3.978+ and JDK 17+ on Windows or Linux. Use a trusted root Maven Wrapper or install Maven 3.x. Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system Maven; Windows batch files require a local path without command metacharacters.
+1. Install Winc 0.3.978+ and JDK 17+ on Windows or Linux. Use a trusted project Wrapper or install Maven 3.x or Gradle (tested with 8.13). Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system tools; Windows batch files require a local path without command metacharacters.
 2. Download the ZIP for your OS and CPU from [Releases](https://github.com/h3xwave/winc-spring-boot/releases) and extract it. Choose the named package, not **Source code**. Before a release, [main builds](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain) provide temporary, signed-in downloads. To build from source, use Go 1.23+ in the repository root: `go build -o ./dist/ ./cmd/winc-spring-boot-go`.
 3. Add the absolute `dist` directory to `PATH` before opening Winc. On Linux, grant `dist/winc-spring-boot-go` execute permission if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
 4. Enable **Plugins** under **Settings → Modules** if needed. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: Maven can execute project code.
@@ -55,3 +55,7 @@ Use `Ctrl+Alt+R` to run or `Ctrl+Alt+D` to debug, or right-click a Java/Kotlin f
 **Compile for DevTools** (`compile-reload`) saves and compiles the selected module and required Maven modules. It does not launch another application. Add `spring-boot-devtools` to the running app and enable restart for automatic reloading of class directory changes.
 
 Maven compiles the reactor and exports the runtime classpath. The launcher reads the output directory and direct `system` JARs from the selected module's effective model with the same Maven profiles. `provided` and test dependencies stay out. The entry must still have matching source and bytecode. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.
+
+## Gradle
+
+With no root POM, Gradle builds use `gradlew` or `gradle` and the selected module's `bootRun` (`JavaExec`) or `classes`. Use the module directory, not its task path. Discovery scans standard source trees without executing the build. Configure unusual layouts explicitly. Gradle restart skips other main-build tasks, including prerequisite and finalizer tasks, and checks the selected class, not dependency freshness. Run normally after changes. Build logic and included builds can still execute.

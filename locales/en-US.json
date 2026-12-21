@@ -1,6 +1,6 @@
 {
   "plugin.name": "Spring Boot (Go)",
-  "plugin.description": "Discover and run Maven Spring Boot applications.",
+  "plugin.description": "Discover, run and debug Maven and Gradle Spring Boot apps.",
   "input.app": "Application",
   "command.run": "Spring Boot (Go): Run",
   "command.selected": "Spring Boot (Go): Choose application",

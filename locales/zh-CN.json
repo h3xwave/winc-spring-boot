@@ -1,6 +1,6 @@
 {
   "plugin.name": "Spring Boot（Go）",
-  "plugin.description": "自动发现并启动 Maven Spring Boot 应用。",
+  "plugin.description": "自动发现、启动和调试 Maven、Gradle 的 Spring Boot 应用。",
   "input.app": "应用",
   "command.run": "Spring Boot（Go）：启动",
   "command.selected": "Spring Boot（Go）：选择应用",
