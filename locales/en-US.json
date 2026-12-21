@@ -2,6 +2,7 @@
   "plugin.name": "Spring Boot (Go)",
   "plugin.description": "Discover, run and debug Maven and Gradle Spring Boot apps.",
   "input.app": "Choose application",
+  "input.jvmArgs": "Additional JVM options (this launch only)",
   "toolbar.run": "Run",
   "toolbar.debug": "Debug",
   "toolbar.configure": "Configure",

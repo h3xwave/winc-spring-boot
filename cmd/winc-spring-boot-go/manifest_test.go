@@ -61,8 +61,10 @@ func TestWincManifestCLIContract(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "src", "main", "java", "with spaces.java")
 	const appID = "alternate"
+	const extra = `-Xmx1g -Dlabel="two words"`
 	substitutions := strings.NewReplacer(
 		"${project:root}", root, "${file:path}", file, "${input:app}", appID,
+		"${input:jvmArgs}", extra,
 		"${setting:debugPort}", "5105", "${setting:debugSuspend}", "true",
 	)
 	modes := make(map[string]bool)
@@ -142,6 +144,9 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 			if selected {
 				want.activeFile, want.appID = "", appID
+				if want.managed {
+					want.jvmArgs = extra
+				}
 			}
 			if mode == "debug" {
 				want.port, want.suspend = 5105, true
@@ -174,8 +179,8 @@ func TestWincManifestCLIContract(t *testing.T) {
 	}
 	for _, dialog := range manifest.Contributes.Dialogs {
 		dialogs[dialog.ID] = true
-		if !slices.Contains(dialog.Fields, "app") {
-			t.Errorf("dialog %q does not provide an application ID", dialog.ID)
+		if !slices.Equal(dialog.Fields, []string{"app", "jvmArgs", "debugPort", "debugSuspend"}) {
+			t.Errorf("dialog %q has unexpected fields: %v", dialog.ID, dialog.Fields)
 		}
 		for _, target := range dialog.Footer.Right {
 			if !hasCommand(target.Command) || !strings.HasSuffix(target.Command, "-selected") {

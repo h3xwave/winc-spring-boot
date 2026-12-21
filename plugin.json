@@ -53,6 +53,14 @@
   "contributes": {
     "inputs": [
       {
+        "key": "jvmArgs",
+        "title": "%input.jvmArgs%",
+        "type": "text",
+        "required": false,
+        "remember": false,
+        "placeholder": "-Xms256m -Xmx1g -Dfile.encoding=UTF-8"
+      },
+      {
         "key": "app",
         "title": "%input.app%",
         "type": "choice",
@@ -107,6 +115,7 @@
         "args": [
           "run",
           "--managed",
+          "--jvm-args=${input:jvmArgs}",
           "--root",
           "${project:root}",
           "--app",
@@ -162,6 +171,7 @@
         "args": [
           "debug",
           "--managed",
+          "--jvm-args=${input:jvmArgs}",
           "--root",
           "${project:root}",
           "--app",
@@ -284,6 +294,7 @@
         "description": "%dialog.session%",
         "fields": [
           "app",
+          "jvmArgs",
           "debugPort",
           "debugSuspend"
         ],

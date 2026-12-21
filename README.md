@@ -54,6 +54,8 @@ Use `"module": "."` for an application in the root module. Paths in the example 
 
 Open **Configure** for the application picker, debug settings and DevTools compilation. The picker remembers the last choice per project. Launch inside the dialog to use that choice; direct toolbar actions still use the active file and project default. Fast restart is CLI-only.
 
+**Additional JVM options** applies only to Run or Debug from this dialog, for example `-Xmx1g -Dlabel="two words"`. Separate options with spaces and quote values containing spaces. Options are appended to the project's `jvmArgs`, not saved or reused. For persistent options edit the app's `jvmArgs` array. Avoid passwords in command-line arguments.
+
 **Restart and stop:** Winc's declarative icons stay fixed. Press **Run** or **Debug** again to stop the managed instance with the same workspace and application ID and build normally in the new mode. Toolbar **Stop** targets the only managed instance in this workspace. For multiple instances, select one under **Configure** and click **Stop**. With no running instance, Stop only shows a message.
 
 Update both the plugin and the executable and approve the new Stop permission. Older or unmanaged processes must be stopped in their original terminal. CLI users can opt in with `run --managed` or `debug --managed` and use `stop --root . [--app ID]`. Stop forcibly terminates processes; use application-specific shutdown first if JVM shutdown hooks matter. Managed Gradle commands use `--no-daemon` to avoid sharing a daemon with other builds.

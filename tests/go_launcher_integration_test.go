@@ -277,7 +277,7 @@ func checkManagedRestart(t *testing.T, root, binary string) {
 	defer func() { _ = exec.Command(binary, "stop", "--root", root, "--app", "app").Run() }()
 	start := func(mode string, extra ...string) *exec.Cmd {
 		t.Helper()
-		args := append([]string{mode, "--managed", "--root", root, "--app", "app"}, extra...)
+		args := append([]string{mode, "--managed", "--root", root, "--app", "app", `--jvm-args=-Dwinc.dialog="from dialog"`}, extra...)
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.Env = append(os.Environ(), "WINC_TEST_MANAGED=1")
 		stdin, err := cmd.StdinPipe()
@@ -501,6 +501,10 @@ public class App {
             System.out.println("WINC_TEST_JVM=" + System.getProperty("winc.test.jvm"));
             System.out.println("WINC_TEST_ARGS=" + String.join("|", args));
             if ("1".equals(System.getenv("WINC_TEST_MANAGED"))) {
+                if (!"from dialog".equals(System.getProperty("winc.dialog")) ||
+                    !"one property value".equals(System.getProperty("winc.test.jvm"))) {
+                    throw new AssertionError("project or dialog JVM options lost");
+                }
                 System.out.println("WINC_MANAGED_READY");
                 System.in.read();
             }
