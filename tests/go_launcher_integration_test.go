@@ -32,7 +32,12 @@ func TestGoLauncher(t *testing.T) {
 		}
 		return path
 	}
-	base := t.TempDir()
+	// Maven compares reactor paths against canonical project directories. Expand
+	// Windows 8.3 temp aliases and macOS /var before passing any -pl paths.
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	binary := pathEnv("WINC_TEST_BINARY")
 	if binary == "" {
 		binary = filepath.Join(base, "winc-spring-boot-go")
