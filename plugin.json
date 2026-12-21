@@ -32,13 +32,6 @@
       "kind": "process",
       "command": "winc-spring-boot-go",
       "args": [
-        "reuse"
-      ]
-    },
-    {
-      "kind": "process",
-      "command": "winc-spring-boot-go",
-      "args": [
         "debug"
       ]
     },
@@ -57,7 +50,7 @@
         "title": "%input.app%",
         "type": "choice",
         "required": true,
-        "remember": false,
+        "remember": true,
         "discover": {
           "command": {
             "shell": false,
@@ -105,57 +98,6 @@
         "command": "winc-spring-boot-go",
         "args": [
           "run",
-          "--root",
-          "${project:root}",
-          "--app",
-          "${input:app}"
-        ],
-        "cwd": "${project:root}",
-        "in": "terminal",
-        "save": "all",
-        "when": {
-          "projectFiles": [
-            ".winc/spring-boot-go.json",
-            "pom.xml",
-            "build.gradle",
-            "build.gradle.kts",
-            "settings.gradle",
-            "settings.gradle.kts"
-          ]
-        }
-      },
-      {
-        "id": "reuse",
-        "title": "%command.reuse%",
-        "shell": false,
-        "command": "winc-spring-boot-go",
-        "args": [
-          "reuse",
-          "--root",
-          "${project:root}",
-          "--file=${file:path}"
-        ],
-        "cwd": "${project:root}",
-        "in": "terminal",
-        "save": "all",
-        "when": {
-          "projectFiles": [
-            ".winc/spring-boot-go.json",
-            "pom.xml",
-            "build.gradle",
-            "build.gradle.kts",
-            "settings.gradle",
-            "settings.gradle.kts"
-          ]
-        }
-      },
-      {
-        "id": "reuse-selected",
-        "title": "%command.reuse%",
-        "shell": false,
-        "command": "winc-spring-boot-go",
-        "args": [
-          "reuse",
           "--root",
           "${project:root}",
           "--app",
@@ -287,7 +229,7 @@
     "dialogs": [
       {
         "id": "choose",
-        "title": "%command.selected%",
+        "title": "%dialog.configure%",
         "fields": [
           "app",
           "debugPort",
@@ -296,15 +238,11 @@
         "footer": {
           "right": [
             {
-              "title": "%command.run%",
+              "title": "%toolbar.run%",
               "command": "h3xwave.spring-boot-go.run-selected"
             },
             {
-              "title": "%command.reuse%",
-              "command": "h3xwave.spring-boot-go.reuse-selected"
-            },
-            {
-              "title": "%command.debug%",
+              "title": "%toolbar.debug%",
               "command": "h3xwave.spring-boot-go.debug-selected"
             },
             {
@@ -319,24 +257,8 @@
       {
         "command": "h3xwave.spring-boot-go.run",
         "where": "toolbar",
-        "title": "%command.run%",
+        "title": "%toolbar.run%",
         "icon": "winc:run",
-        "when": {
-          "projectFiles": [
-            ".winc/spring-boot-go.json",
-            "pom.xml",
-            "build.gradle",
-            "build.gradle.kts",
-            "settings.gradle",
-            "settings.gradle.kts"
-          ]
-        }
-      },
-      {
-        "command": "h3xwave.spring-boot-go.reuse",
-        "where": "toolbar",
-        "title": "%command.reuse%",
-        "icon": "winc:restart",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -351,24 +273,8 @@
       {
         "command": "h3xwave.spring-boot-go.debug",
         "where": "toolbar",
-        "title": "%command.debug%",
+        "title": "%toolbar.debug%",
         "icon": "winc:debug",
-        "when": {
-          "projectFiles": [
-            ".winc/spring-boot-go.json",
-            "pom.xml",
-            "build.gradle",
-            "build.gradle.kts",
-            "settings.gradle",
-            "settings.gradle.kts"
-          ]
-        }
-      },
-      {
-        "command": "h3xwave.spring-boot-go.compile-reload",
-        "where": "toolbar",
-        "title": "%command.compile%",
-        "icon": "winc:refresh",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -383,7 +289,7 @@
       {
         "command": "dialog:h3xwave.spring-boot-go.choose",
         "where": "toolbar",
-        "title": "%command.selected%",
+        "title": "%toolbar.configure%",
         "icon": "winc:configure",
         "when": {
           "projectFiles": [
