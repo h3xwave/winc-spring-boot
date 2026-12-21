@@ -534,19 +534,41 @@ if [ "$BUILD_TOOL" = "maven" ]; then
   cd "$RUN_WORK_DIR"
   set --
   [ "$IS_DEBUG" = "1" ] && set -- "$@" "$JDWP_ARG"
-  if [ -n "$JVM_ARGS" ]; then
-    set -f
-    # shellcheck disable=SC2086
-    set -- "$@" $JVM_ARGS
-    set +f
-  fi
-  set -- "$@" "$FQCN"
-  if [ -n "$APP_ARGS" ]; then
-    set -f
-    # shellcheck disable=SC2086
-    set -- "$@" $APP_ARGS
-    set +f
-  fi
+  # Build argv in this shell: quoted text is data, never shell code or a glob.
+  for kind in JVM application; do
+    if [ "$kind" = JVM ]; then
+      text=$JVM_ARGS
+    else
+      set -- "$@" "$FQCN"
+      text=$APP_ARGS
+    fi
+    word='' quote='' started=0
+    while [ -n "$text" ]; do
+      rest=${text#?}
+      ch=${text%"$rest"}
+      text=$rest
+      if [ "$ch" = '\' ] && [ "$quote" != "'" ]; then
+        case "$text" in
+          '\'*|'"'*) ch=${text%"${text#?}"}; text=${text#?} ;;
+          "'"*|[[:space:]]*)
+            if [ -z "$quote" ]; then ch=${text%"${text#?}"}; text=${text#?}; fi ;;
+        esac
+      elif [ -n "$quote" ]; then
+        if [ "$ch" = "$quote" ]; then quote=''; continue; fi
+      else
+        case "$ch" in
+          "'"|'"') quote=$ch; started=1; continue ;;
+          [[:space:]])
+            if [ "$started" = 1 ]; then set -- "$@" "$word"; word=''; started=0; fi
+            continue ;;
+        esac
+      fi
+      word=$word$ch
+      started=1
+    done
+    [ -z "$quote" ] || fail "Unclosed quote in $kind arguments." 2
+    [ "$started" = 0 ] || set -- "$@" "$word"
+  done
   exec "$JAVA" "$@"
 else
   GRADLE=$(resolve_gradle)
