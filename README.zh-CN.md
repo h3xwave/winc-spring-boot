@@ -42,4 +42,8 @@ Maven 编译项目并导出运行时类路径。只追加启动模块有效 POM 
 
 ## Gradle
 
-根目录无 POM 时，Gradle 项目使用 `gradlew` 或 `gradle` 执行目标模块的 `bootRun`（`JavaExec`）或 `classes`。`module` 填目录而非任务路径。发现入口时只扫描标准源码树，不执行构建；特殊布局请显式配置。Gradle 快速重跑跳过主构建的其他任务，包括前置和收尾任务，检查主类但不验证依赖新旧，改动后请普通启动。构建逻辑和复合构建仍可能执行。
+根目录无 POM 时，Gradle 项目使用 `gradlew` 或 `gradle` 执行目标模块的 `bootRun`（`JavaExec`）或 `classes`。`module` 填目录而非任务路径。省略 `workingDirectory` 即保留任务原有的工作目录。
+
+发现入口时只扫描标准源码树，不执行 Gradle 设置脚本，也不解析 `springBoot.mainClass`。未纳入构建的示例工程可能出现在列表中，启动时由 Gradle 核实模块。当前文件属于库模块或嵌套目录归属不明时，请设置 `defaultApp` 或手动选择应用。特殊源码布局可显式配置 `mainSource`；没有本地源码的任务也可以直接运行 JAR。
+
+启动和调试使用任务自身的类路径。快速重跑跳过主构建的其他任务（包括前置和收尾任务），在类路径目录和 JAR 中查找主类，不验证依赖新旧。改动后请普通启动。构建逻辑和复合构建仍可能执行。Wrapper 损坏时直接报错，不切换全局 Gradle。Windows 的工作区、Gradle 和临时目录需使用本地路径，并避开 `%`、`!`、`&` 等批处理特殊字符。
