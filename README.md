@@ -48,6 +48,6 @@ Use `"module": "."` for an application in the root module. Paths in the example 
 
 Click **Spring Boot (Go): Run** for the active file's configured module or configured default. Use **Choose application** if there is no unambiguous target. Choices come from the configuration file, not a source scan.
 
-**Fast restart** (`reuse`) skips Maven after a successful run. It checks project sources, build settings, profiles, outputs and dependencies against a per-user snapshot. Use **Run** after edits or external changes (e.g. a parent POM outside this workspace). Runtime arguments can change without rebuilding.
+**Fast restart** (`reuse`) skips Maven after a successful run. It checks the selected module's effective source and resource directories, standard sources of workspace dependencies, build settings, profiles and outputs. Unverifiable layouts disable reuse, not normal launches. External JARs and Java executables are checked by path, size and modification time. Use **Run** after external changes (such as a parent POM outside the workspace or a same-size replacement with a preserved timestamp). Runtime arguments can change without rebuilding.
 
 Maven compiles the reactor and exports the runtime classpath. The launcher reads the output directory and direct `system` JARs from the selected module's effective model with the same Maven profiles. `provided` and test dependencies stay out. The entry must still have matching source and bytecode. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.

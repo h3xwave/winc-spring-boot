@@ -320,7 +320,11 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if err := os.Remove(outputFile); err != nil {
 		return fmt.Errorf("remove Maven project export: %w", err)
 	}
-	classes, deps, err := mavenClasspath(b, runtimeCP)
+	var model effectiveProject
+	if err := xml.Unmarshal(b, &model); err != nil {
+		return fmt.Errorf("parse Maven project: %w", err)
+	}
+	classes, deps, err := model.classpath(runtimeCP)
 	if err != nil {
 		return err
 	}
@@ -337,8 +341,11 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if deps != "" {
 		cp += string(os.PathListSeparator) + deps
 	}
-	if cacheErr != nil || cache.save(m, app, cp) != nil {
-		fmt.Fprintln(stderr, "[Spring Boot] Could not cache this build for reuse")
+	if cacheErr == nil {
+		cacheErr = cache.save(m, app, cp, append(model.Resources, model.Source)...)
+	}
+	if cacheErr != nil {
+		fmt.Fprintf(stderr, "[Spring Boot] Fast restart unavailable: %v\n", cacheErr)
 	}
 	return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
 }
@@ -371,17 +378,17 @@ func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, std
 	return nil
 }
 
-func mavenClasspath(model, runtimeCP []byte) (string, string, error) {
-	var project struct {
-		Classes string `xml:"build>outputDirectory"`
-		Deps    []struct {
-			Scope string `xml:"scope"`
-			Path  string `xml:"systemPath"`
-		} `xml:"dependencies>dependency"`
-	}
-	if err := xml.Unmarshal(model, &project); err != nil {
-		return "", "", fmt.Errorf("parse Maven project: %w", err)
-	}
+type effectiveProject struct {
+	Classes   string   `xml:"build>outputDirectory"`
+	Source    string   `xml:"build>sourceDirectory"`
+	Resources []string `xml:"build>resources>resource>directory"`
+	Deps      []struct {
+		Scope string `xml:"scope"`
+		Path  string `xml:"systemPath"`
+	} `xml:"dependencies>dependency"`
+}
+
+func (project effectiveProject) classpath(runtimeCP []byte) (string, string, error) {
 	var entries []string
 	if cp := strings.TrimRight(string(runtimeCP), "\r\n"); cp != "" {
 		entries = append(entries, cp)
