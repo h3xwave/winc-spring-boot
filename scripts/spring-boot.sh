@@ -378,7 +378,6 @@ else
 fi
 
 if [ "$FROM_DIALOG" = "1" ]; then
-  save_cfg "${SB_APP:-$TARGET_SPEC}" "${SB_PROFILES:-}" "${SB_BUILD_PROFILES:-}" "${SB_JVM_ARGS:-}" "${SB_APP_ARGS:-}" "${SB_WORK_DIR:-}"
   PROFILES="${SB_PROFILES:-}"
   BUILD_PROFILES="${SB_BUILD_PROFILES:-}"
   JVM_ARGS="${SB_JVM_ARGS:-}"

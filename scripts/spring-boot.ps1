@@ -848,6 +848,10 @@ $ConfiguredJavaHome = if ($null -ne $env:SB_JAVA_HOME) { $env:SB_JAVA_HOME.Trim(
 $CurrentFile = if ($null -ne $env:SB_FILE) { $env:SB_FILE.Trim() } else { '' }
 
 if ($Action -eq 'save-config') {
+    if ($DryRun) {
+        Write-Output "[DryRun] SAVE_CONFIG: $EnvApp"
+        exit 0
+    }
     Save-ProjectAppConfig -RootKey $RootNorm -App $EnvApp -Profiles $EnvProfiles -BuildProfiles $EnvBuildProfiles -JvmArgs $EnvJvmArgs -AppArgs $EnvAppArgs -WorkDir $EnvWorkDir
     $summary = if ($EnvApp) { $EnvApp } else { '自动匹配' }
     if ($EnvProfiles) { $summary += " | profile: $EnvProfiles" }
@@ -920,8 +924,6 @@ if ($Action -eq 'run-file' -or $Action -eq 'debug-file') {
 
 $SavedCfg = Get-AppSavedConfig -ProjectEntry $ProjectEntry -AppKey $Target.Value
 if ($FromDialog) {
-    $saveAppKey = if ($EnvApp) { $EnvApp } else { $Target.Value }
-    Save-ProjectAppConfig -RootKey $RootNorm -App $saveAppKey -Profiles $EnvProfiles -BuildProfiles $EnvBuildProfiles -JvmArgs $EnvJvmArgs -AppArgs $EnvAppArgs -WorkDir $EnvWorkDir
     $Profiles = $EnvProfiles
     $BuildProfiles = $EnvBuildProfiles
     $JvmArgsText = $EnvJvmArgs
