@@ -1,4 +1,4 @@
-"""python tests/gradle.py with JDK + Gradle on PATH. Set SH to Git sh for both launchers on Windows."""
+"""Run with JDK + Gradle on PATH. Set SH to Git sh on Windows; TEST_SPRING_BOOT=1 adds the real plugin."""
 import os
 from pathlib import Path
 import subprocess
@@ -14,9 +14,20 @@ class GradleTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         (self.root / 'settings.gradle').write_text("rootProject.name = 'fixture'\n")
-        (self.root / 'build.gradle').write_text("""
+        boot = os.getenv('TEST_SPRING_BOOT') == '1'
+        setup = """
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath 'org.springframework.boot:spring-boot-gradle-plugin:3.4.5' }
+}
+plugins { id 'java' }
+apply plugin: 'org.springframework.boot'
+tasks.named('bootRun') {
+""" if boot else """
 plugins { id 'java' }
 tasks.register('bootRun', JavaExec) {
+"""
+        (self.root / 'build.gradle').write_text(setup + """
     classpath = sourceSets.main.runtimeClasspath
     mainClass.set('Demo')
     doFirst { assert workingDir.isDirectory() : workingDir }
@@ -74,6 +85,12 @@ gradle.taskGraph.whenReady {
 ''')
         self.launch('Demo: root in ', SB_JVM_ARGS='-Dmessage=root')
         self.launch('Demo: nested in app', SB_APP='gradle|nested/app|Demo', SB_JVM_ARGS='-Dmessage=nested')
+
+    def test_main_overrides_project_default(self):
+        (self.root / 'src/main/java/Other.java').write_text('''public class Other {
+    public static void main(String[] args) { System.out.println("Other: " + args[0]); }
+}''')
+        self.launch('Other: --ok', SB_APP='gradle|.|Other', SB_APP_ARGS='--ok')
 
 
 if __name__ == '__main__':

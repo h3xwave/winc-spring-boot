@@ -7,6 +7,7 @@ def jvm = json ? new JsonSlurper().parseText(json) : Commandline.translateComman
 def cwd = System.getenv('SB_GRADLE_WORK_DIR')
 def moduleDir = System.getenv('SB_GRADLE_MODULE')
 def projectPath = moduleDir == '.' ? ':' : ':' + moduleDir.replace('/', ':')
+def entryPoint = System.getenv('SB_GRADLE_MAIN')
 
 gradle.projectsEvaluated { build ->
     if (build.parent != null) return // buildSrc and included builds use the same init script.
@@ -15,6 +16,8 @@ gradle.projectsEvaluated { build ->
         throw new GradleException("Gradle project ${projectPath} does not match module directory ${moduleDir}")
     }
     target.tasks.named('bootRun').configure { task ->
+        if (task.hasProperty('mainClass')) task.mainClass.set(entryPoint)
+        else task.main = entryPoint // Gradle < 6.4
         if (jvm) task.jvmArgs(jvm)
         if (cwd) task.workingDir(cwd)
     }

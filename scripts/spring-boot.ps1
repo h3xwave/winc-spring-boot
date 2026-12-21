@@ -1228,9 +1228,11 @@ if ($Target.BuildTool -eq 'maven') {
     $prevJvmJson = $env:SB_GRADLE_JVM_JSON
     $prevWorkDir = $env:SB_GRADLE_WORK_DIR
     $prevModule = $env:SB_GRADLE_MODULE
+    $prevMain = $env:SB_GRADLE_MAIN
     Push-Location -LiteralPath $RootNorm
     try {
         $env:SB_GRADLE_MODULE = $Target.ModuleRel
+        $env:SB_GRADLE_MAIN = $Target.Fqcn
         $env:SB_GRADLE_JVM_JSON = ConvertTo-Json -InputObject $allJvm -Compress
         $env:SB_GRADLE_WORK_DIR = if ($WorkDirText) { $RunWorkDir } else { $null }
         if ($Profiles) {
@@ -1246,6 +1248,7 @@ if ($Target.BuildTool -eq 'maven') {
         $env:SB_GRADLE_JVM_JSON = $prevJvmJson
         $env:SB_GRADLE_WORK_DIR = $prevWorkDir
         $env:SB_GRADLE_MODULE = $prevModule
+        $env:SB_GRADLE_MAIN = $prevMain
         if ($Profiles) {
             if ($null -eq $prevProfile) {
                 Remove-Item Env:\SPRING_PROFILES_ACTIVE -ErrorAction SilentlyContinue

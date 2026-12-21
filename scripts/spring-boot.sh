@@ -552,7 +552,7 @@ else
   GRADLE=$(resolve_gradle)
   INIT_SCRIPT=$(cd "$(dirname "$0")" && pwd -P)/boot-run.init.gradle
   cd "$PROJECT_ROOT"
-  export SB_GRADLE_MODULE="$MODULE_REL"
+  export SB_GRADLE_MODULE="$MODULE_REL" SB_GRADLE_MAIN="$FQCN"
   if [ "$MODULE_REL" = "." ]; then
     TASK=":bootRun"
   else

@@ -12,6 +12,8 @@ Status: implemented
 
 根项目也用完整任务名 `:bootRun`。脚本只在主构建按绝对项目路径查找任务，并核对模块目录；目录与项目路径不一致时拒绝启动，避免改到同名项目。`test_only_selected_project` 同时验证根项目、嵌套子项目和未选中的任务。
 
+主类以 `SB_GRADLE_MAIN` 传给任务，项目求值后显式设置 `mainClass`，旧版 Gradle 回退到 `main`。仅依赖构建文件中已有的默认值改动更少，却可能实际运行另一个入口。`test_main_overrides_project_default` 在没有额外 JVM 参数时也要启动用户所选的类；设置 `TEST_SPRING_BOOT=1` 可使用真实 Spring Boot Gradle 插件验证。
+
 ## Alternatives considered
 
 补转义改动少，却要求两端同时维护 Groovy 字面量规则。统一用 JSON 便于校验，但在 POSIX 启动 Gradle 时还要引入额外的编码器。
