@@ -1,0 +1,138 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "declarative",
+  "license": "MIT",
+  "id": "h3xwave.spring-boot-go",
+  "name": "%plugin.name%",
+  "version": "0.1.0-preview.1",
+  "winc": ">=0.3.978",
+  "description": "%plugin.description%",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "permissions": [
+    {
+      "kind": "process",
+      "command": "winc-spring-boot-go",
+      "args": [
+        "discover"
+      ]
+    },
+    {
+      "kind": "process",
+      "command": "winc-spring-boot-go",
+      "args": [
+        "run"
+      ]
+    }
+  ],
+  "contributes": {
+    "inputs": [
+      {
+        "key": "app",
+        "title": "%input.app%",
+        "type": "choice",
+        "required": true,
+        "remember": false,
+        "discover": {
+          "command": {
+            "shell": false,
+            "command": "winc-spring-boot-go",
+            "args": [
+              "discover",
+              "--root",
+              "${project:root}"
+            ],
+            "cwd": "${project:root}"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "id": "run",
+        "title": "%command.run%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "run",
+          "--root",
+          "${project:root}",
+          "--file=${file:path}"
+        ],
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "file",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json"
+          ]
+        }
+      },
+      {
+        "id": "run-selected",
+        "title": "%command.selected%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "run",
+          "--root",
+          "${project:root}",
+          "--app",
+          "${input:app}"
+        ],
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "file",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json"
+          ]
+        }
+      }
+    ],
+    "dialogs": [
+      {
+        "id": "choose",
+        "title": "%command.selected%",
+        "fields": [
+          "app"
+        ],
+        "footer": {
+          "right": [
+            {
+              "title": "%command.run%",
+              "command": "h3xwave.spring-boot-go.run-selected"
+            }
+          ]
+        }
+      }
+    ],
+    "buttons": [
+      {
+        "command": "h3xwave.spring-boot-go.run",
+        "where": "toolbar",
+        "title": "%command.run%",
+        "icon": "winc:run",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json"
+          ]
+        }
+      },
+      {
+        "command": "dialog:h3xwave.spring-boot-go.choose",
+        "where": "toolbar",
+        "title": "%command.selected%",
+        "icon": "winc:configure",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json"
+          ]
+        }
+      }
+    ]
+  }
+}

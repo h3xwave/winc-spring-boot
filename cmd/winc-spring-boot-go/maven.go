@@ -1,0 +1,306 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+const (
+	classpathGoal = "org.apache.maven.plugins:maven-dependency-plugin:3.7.0:build-classpath"
+	outputGoal    = "org.apache.maven.plugins:maven-help-plugin:3.4.1:evaluate"
+)
+
+type tools struct {
+	java, javaHome, mavenHome, classworlds string
+}
+
+func binaries() (tools, error) {
+	javaName, mavenName := "java", "mvn"
+	if runtime.GOOS == "windows" {
+		javaName, mavenName = "java.exe", "mvn.cmd"
+	}
+	t := tools{javaHome: os.Getenv("JAVA_HOME")}
+	var err error
+	if t.javaHome != "" {
+		t.javaHome, err = filepath.Abs(t.javaHome)
+		if err != nil {
+			return t, err
+		}
+		t.java = filepath.Join(t.javaHome, "bin", javaName)
+		if st, err := os.Stat(t.java); err != nil || !st.Mode().IsRegular() {
+			return t, fmt.Errorf("JAVA_HOME does not contain %s: %s", javaName, t.javaHome)
+		}
+	} else if t.java, err = exec.LookPath(javaName); err != nil {
+		return t, fmt.Errorf("install a JDK or set JAVA_HOME: %w", err)
+	}
+	t.mavenHome = os.Getenv("MAVEN_HOME")
+	if t.mavenHome == "" {
+		t.mavenHome = os.Getenv("M2_HOME")
+	}
+	if t.mavenHome == "" {
+		mvn, err := exec.LookPath(mavenName)
+		if err != nil {
+			return t, errors.New("install Apache Maven 3 and set MAVEN_HOME (or add its bin directory to PATH)")
+		}
+		mvn, err = filepath.EvalSymlinks(mvn)
+		if err != nil {
+			return t, fmt.Errorf("resolve Maven path: %w", err)
+		}
+		t.mavenHome = filepath.Dir(filepath.Dir(mvn))
+	}
+	t.mavenHome, err = filepath.Abs(t.mavenHome)
+	if err != nil {
+		return t, err
+	}
+	boot := filepath.Join(t.mavenHome, "boot")
+	entries, err := os.ReadDir(boot)
+	if err != nil {
+		return t, fmt.Errorf("read Maven 3 installation boot folder: %w", err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasPrefix(e.Name(), "plexus-classworlds-") && strings.HasSuffix(e.Name(), ".jar") {
+			if t.classworlds != "" {
+				return t, fmt.Errorf("multiple Maven bootstrap JARs in %s", boot)
+			}
+			t.classworlds = filepath.Join(boot, e.Name())
+		}
+	}
+	if t.classworlds == "" {
+		return t, fmt.Errorf("MAVEN_HOME must point at an installed Maven 3 distribution: %s", t.mavenHome)
+	}
+	if _, err := os.Stat(filepath.Join(t.mavenHome, "bin", "m2.conf")); err != nil {
+		return t, fmt.Errorf("Maven installation does not contain bin/m2.conf: %w", err)
+	}
+	return t, nil
+}
+
+type maven struct {
+	tools
+	root      string
+	jvm, opts []string
+	stdout    io.Writer
+	stderr    io.Writer
+}
+
+func newMaven(t tools, root string, stdout, stderr io.Writer) (maven, error) {
+	m := maven{tools: t, root: root, stdout: stdout, stderr: stderr}
+	jvmFile := filepath.Join(root, ".mvn", "jvm.config")
+	b, err := os.ReadFile(jvmFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return m, fmt.Errorf("read Maven JVM configuration: %w", err)
+	}
+	for _, input := range []string{string(b), os.Getenv("MAVEN_OPTS")} {
+		args, err := optionWords(input)
+		if err != nil {
+			return m, fmt.Errorf("Maven JVM options: %w", err)
+		}
+		m.jvm = append(m.jvm, args...)
+	}
+	m.opts, err = optionWords(os.Getenv("MAVEN_ARGS"))
+	if err != nil {
+		return m, fmt.Errorf("MAVEN_ARGS: %w", err)
+	}
+	return m, nil
+}
+
+// Follow Maven 3's native launcher contract. mvn.cmd is useful to locate the
+// distribution but is not executed. Both Maven and the app get OS argv.
+func (m maven) command(ctx context.Context, args ...string) error {
+	all := append([]string{}, m.jvm...)
+	all = append(all, "-classpath", m.classworlds,
+		"-Dclassworlds.conf="+filepath.Join(m.mavenHome, "bin", "m2.conf"),
+		"-Dmaven.home="+m.mavenHome,
+		"-Dlibrary.jansi.path="+filepath.Join(m.mavenHome, "lib", "jansi-native"),
+		"-Dmaven.multiModuleProjectDirectory="+m.root,
+		"org.codehaus.plexus.classworlds.launcher.Launcher")
+	all = append(all, m.opts...)
+	all = append(all, "-B", "-ntp")
+	all = append(all, args...)
+	cmd := exec.CommandContext(ctx, m.java, all...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = m.root, m.stdout, m.stderr
+	cmd.Stdin = os.Stdin
+	cmd.Env = m.environment()
+	return cmd.Run()
+}
+
+func (t tools) environment() []string {
+	env := os.Environ()
+	if t.javaHome != "" {
+		env = append(env, "JAVA_HOME="+t.javaHome)
+	}
+	if t.mavenHome != "" {
+		env = append(env, "MAVEN_HOME="+t.mavenHome)
+	}
+	return env
+}
+
+// Read common argument-file quoting, without evaluating expansions or shell
+// operators. The app's JSON args already arrive as individual arguments.
+func optionWords(s string) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	var quote byte
+	started := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			} else if c == '\\' && quote == '"' && i+1 < len(s) && s[i+1] == '"' {
+				word.WriteByte('"')
+				i++
+			} else {
+				word.WriteByte(c)
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			quote, started = c, true
+		case ' ', '\t', '\r', '\n':
+			if started {
+				words = append(words, word.String())
+				word.Reset()
+				started = false
+			}
+		default:
+			word.WriteByte(c)
+			started = true
+		}
+	}
+	if quote != 0 {
+		return nil, errors.New("unclosed quote")
+	}
+	if started {
+		words = append(words, word.String())
+	}
+	return words, nil
+}
+
+func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer) error {
+	module := filepath.Join(root, app.Module)
+	if st, err := os.Stat(filepath.Join(module, "pom.xml")); err != nil || !st.Mode().IsRegular() {
+		return fmt.Errorf("application %q module has no pom.xml: %s", app.ID, module)
+	}
+	runDir := app.WorkingDirectory
+	if runDir == "" {
+		runDir = module
+	} else if !filepath.IsAbs(runDir) {
+		runDir = filepath.Join(root, runDir)
+	}
+	if st, err := os.Stat(runDir); err != nil || !st.IsDir() {
+		return fmt.Errorf("application working directory does not exist: %s", runDir)
+	}
+
+	t, err := binaries()
+	if err != nil {
+		return err
+	}
+	m, err := newMaven(t, root, stdout, stderr)
+	if err != nil {
+		return err
+	}
+	temp, err := os.MkdirTemp("", "winc-spring-go-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(temp)
+
+	// Maven's reactor resolves the workspace dependencies when compile and the
+	// classpath goal run together. Separate per-run files avoid reusing old JAR
+	// lists or mixing exports from simultaneous calls.
+	export := "." + filepath.Base(temp) + ".classpath"
+	defer cleanReactorExports(root, export)
+	var build []string
+	if app.Module != "." {
+		build = append(build, "-pl", "./"+filepath.ToSlash(app.Module), "-am")
+	}
+	var profile []string
+	if len(app.MavenProfiles) != 0 {
+		profile = append(profile, "-P", strings.Join(app.MavenProfiles, ","))
+	}
+	build = append(build, profile...)
+	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
+		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
+	if err := m.command(ctx, build...); err != nil {
+		return fmt.Errorf("Maven compile/classpath export failed: %w", err)
+	}
+	deps, err := os.ReadFile(filepath.Join(module, "target", export))
+	if err != nil {
+		return fmt.Errorf("Maven did not export the selected module's classpath: %w", err)
+	}
+
+	outputFile := filepath.Join(temp, "output-directory.txt")
+	evaluate := append([]string{"-f", filepath.Join(module, "pom.xml")}, profile...)
+	evaluate = append(evaluate, outputGoal, "-Dexpression=project.build.outputDirectory", "-Doutput="+outputFile)
+	if err := m.command(ctx, evaluate...); err != nil {
+		return fmt.Errorf("Maven output-directory lookup failed: %w", err)
+	}
+	b, err := os.ReadFile(outputFile)
+	if err != nil {
+		return fmt.Errorf("read Maven output directory: %w", err)
+	}
+	classes := strings.TrimRight(string(b), "\r\n")
+	if !filepath.IsAbs(classes) {
+		return fmt.Errorf("Maven did not return an absolute output directory: %q", classes)
+	}
+	cp := classes
+	if entries := strings.TrimRight(string(deps), "\r\n"); entries != "" {
+		cp += string(os.PathListSeparator) + entries
+	}
+	// Do not require every dependency classes directory to exist. Maven can
+	// legitimately export an empty reactor module with no compiled output.
+	argv := append([]string{}, app.JVMArgs...)
+	if runtime.GOOS == "windows" {
+		argfile := filepath.Join(temp, "java-classpath.args")
+		escape := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\r", "\\r", "\n", "\\n", "\t", "\\t")
+		if err := os.WriteFile(argfile, []byte("-classpath\n\""+escape.Replace(cp)+"\"\n"), 0o600); err != nil {
+			return fmt.Errorf("write Java classpath argument file: %w", err)
+		}
+		argv = append(argv, "@"+argfile)
+	} else {
+		argv = append(argv, "-classpath", cp)
+	}
+	argv = append(argv, app.MainClass)
+	argv = append(argv, app.Args...)
+	env := t.environment()
+	if len(app.Profiles) != 0 {
+		env = append(env, "SPRING_PROFILES_ACTIVE="+strings.Join(app.Profiles, ","))
+	}
+	fmt.Fprintf(stdout, "[Spring Boot] %s | module: %s | main: %s\n", app.ID, filepath.ToSlash(app.Module), app.MainClass)
+	cmd := exec.CommandContext(ctx, t.java, argv...)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = runDir, env, stdout, stderr
+	cmd.Stdin = os.Stdin
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("Java application exited: %w", err)
+	}
+	return nil
+}
+
+func cleanReactorExports(root, name string) {
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		switch d.Name() {
+		case "target":
+			if path != root {
+				_ = os.Remove(filepath.Join(path, name))
+				return fs.SkipDir
+			}
+		case ".git", ".hg", ".idea", "node_modules", ".gradle":
+			if path != root {
+				return fs.SkipDir
+			}
+		}
+		return nil
+	})
+}
