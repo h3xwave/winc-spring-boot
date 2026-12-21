@@ -303,29 +303,45 @@ resolve_gradle() {
 find_app_for_file() {
   _apps="$1"
   _file="$2"
-  [ -n "$_file" ] || return 1
+  _default="${3:-}"
+  [ -n "$_file" ] || return 0
+  _entry=""
+  case "$_file" in
+    *.java|*.kt) _entry=$(parse_entry "$_file" 1 || true) ;;
+  esac
   _best=""
   _best_len=-1
+  _count=0
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     _spec=$(printf '%s' "$line" | cut -f1)
+    if [ "$line" = "$_entry" ]; then
+      printf '%s\n' "$_spec"
+      return 0
+    fi
     _rel=$(printf '%s' "$_spec" | cut -d'|' -f2)
-    [ "$_rel" = "." ] && continue
-    _prefix="$PROJECT_ROOT/$_rel/"
+    _prefix="$PROJECT_ROOT/"
+    [ "$_rel" = "." ] || _prefix="$_prefix$_rel/"
     case "$_file" in
       "$_prefix"*)
         _len=${#_prefix}
         if [ "$_len" -gt "$_best_len" ]; then
           _best="$_spec"
           _best_len="$_len"
+          _count=1
+        elif [ "$_len" -eq "$_best_len" ]; then
+          _count=$((_count + 1))
+          [ "$_spec" != "$_default" ] || _best="$_spec"
         fi
         ;;
     esac
   done <<EOF
 $_apps
 EOF
-  [ -n "$_best" ] && printf '%s\n' "$_best" && return 0
-  return 1
+  if [ "$_count" -gt 1 ] && [ "$_best" != "$_default" ]; then
+    fail "Multiple Spring Boot entry points in this module. Open the main class or choose one in Spring Boot Config." 2
+  fi
+  printf '%s\n' "$_best"
 }
 
 if [ "$ACTION" = "discover" ]; then
@@ -354,15 +370,15 @@ elif [ "$FROM_DIALOG" = "1" ] || [ -n "${SB_APP:-}" ]; then
     elif [ "$COUNT" -eq 1 ]; then
       TARGET_SPEC=$(printf '%s\n' "$APPS" | cut -f1)
     else
-      TARGET_SPEC=$(find_app_for_file "$APPS" "${SB_FILE:-}" || true)
+      TARGET_SPEC=$(find_app_for_file "$APPS" "${SB_FILE:-}")
       [ -n "$TARGET_SPEC" ] || fail "Multiple Spring Boot entry points found. Choose one in Spring Boot Config." 2
     fi
   fi
 else
   APPS=$(discover_apps)
-  TARGET_SPEC=$(find_app_for_file "$APPS" "${SB_FILE:-}" || true)
+  load_saved_default_app
+  TARGET_SPEC=$(find_app_for_file "$APPS" "${SB_FILE:-}" "$SAVED_DEFAULT_APP")
   if [ -z "$TARGET_SPEC" ]; then
-    load_saved_default_app
     TARGET_SPEC="$SAVED_DEFAULT_APP"
   fi
   if [ -z "$TARGET_SPEC" ]; then

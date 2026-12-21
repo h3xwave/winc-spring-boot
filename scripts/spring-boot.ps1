@@ -569,7 +569,7 @@ function Discover-SpringBootApps {
 }
 
 function Find-AppForFile {
-    param([object[]]$Apps, [string]$CurrentFileNorm)
+    param([object[]]$Apps, [string]$CurrentFileNorm, [string]$DefaultApp)
     if (-not $CurrentFileNorm -or $null -eq $Apps -or $Apps.Count -eq 0) {
         return $null
     }
@@ -579,18 +579,25 @@ function Find-AppForFile {
             return $a
         }
     }
-    # 2. Deepest specific module directory containing the active file (prefer non-root modules).
-    $best = $null
+    # A saved default can only break a tie within the deepest matching module.
+    $candidates = @()
     $bestLen = -1
     foreach ($a in $Apps) {
-        if ($a.ModuleRel -eq '.') { continue }
         $prefix = $a.ModuleDir.TrimEnd('\', '/') + '\'
-        if ($CurrentFileNorm.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and $a.ModuleDir.Length -gt $bestLen) {
-            $best = $a
-            $bestLen = $a.ModuleDir.Length
+        if (-not $CurrentFileNorm.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($prefix.Length -gt $bestLen) {
+            $candidates = @()
+            $bestLen = $prefix.Length
         }
+        if ($prefix.Length -eq $bestLen) { $candidates += $a }
     }
-    if ($null -ne $best) { return $best }
+    if ($candidates.Count -eq 1) { return $candidates[0] }
+    if ($candidates.Count -gt 1) {
+        foreach ($a in $candidates) {
+            if ($a.Value -ceq $DefaultApp) { return $a }
+        }
+        Fail '当前模块有多个 Spring Boot 入口，请打开主类文件或在「Spring Boot 配置」中选择入口。' 2
+    }
     return $null
 }
 
@@ -894,7 +901,7 @@ if ($Action -eq 'run-file' -or $Action -eq 'debug-file') {
     # Smart module-aware 1-click target selection for toolbar/folder/shortcut commands.
     $apps = @(Discover-SpringBootApps -RootNorm $RootNorm)
     if ($CurrentFile) {
-        $Target = Find-AppForFile -Apps $apps -CurrentFileNorm (Normalize-Root $CurrentFile)
+        $Target = Find-AppForFile -Apps $apps -CurrentFileNorm (Normalize-Root $CurrentFile) -DefaultApp $ProjectEntry['defaultApp']
     }
     if ($null -eq $Target -and $ProjectEntry.ContainsKey('defaultApp') -and $ProjectEntry['defaultApp']) {
         $savedDefault = [string]$ProjectEntry['defaultApp']
