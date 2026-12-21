@@ -108,6 +108,18 @@ func (p project) selectApp(id string, file string) (app, error) {
 				matches = append(matches, a)
 			}
 		}
+		if len(matches) > 1 {
+			if !filepath.IsAbs(file) {
+				file = filepath.Join(p.Root, file)
+			}
+			exact, err := matchActiveSource(filepath.Join(p.Root, module), file, matches)
+			if err != nil {
+				return app{}, err
+			}
+			if len(exact) != 0 {
+				matches = exact
+			}
+		}
 		if len(matches) == 1 {
 			return matches[0], nil
 		}
