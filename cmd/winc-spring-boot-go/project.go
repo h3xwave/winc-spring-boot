@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -120,12 +119,9 @@ func (p project) selectApp(id string, file string) (app, error) {
 			if !filepath.IsAbs(file) {
 				file = filepath.Join(p.Root, file)
 			}
-			path, err := filepath.Rel(filepath.Join(p.Root, module), file)
-			var exact []app
-			for _, a := range matches {
-				if err == nil && slices.Contains(a.sourcePaths(), path) {
-					exact = append(exact, a)
-				}
+			exact, err := matchActiveSource(filepath.Join(p.Root, module), file, matches)
+			if err != nil {
+				return app{}, err
 			}
 			if len(exact) != 0 {
 				matches = exact
