@@ -484,8 +484,14 @@ if [ "$BUILD_TOOL" = "maven" ]; then
   if [ "${SB_USE_WRAPPER:-true}" = true ] && [ -f "$PROJECT_ROOT/mvnw" ]; then WRAPPER=1; fi
   cache_inputs() {
     printf '%s\n' "$MODULE_DIR" "${SB_USE_WRAPPER:-true}" "$WRAPPER" "${SB_MAVEN_CMD:-auto}" "$BUILD_PROFILES"
+    # An upstream module's export can be overwritten by another -am build.
+    if [ -f "$CP_FILE" ]; then cat "$CP_FILE"; fi
+    printf '\n'
+    if [ "$HAS_SYSTEM_SCOPE" = 1 ] && [ -f "$SYS_CP_FILE" ]; then cat "$SYS_CP_FILE"; fi
   }
   needs_export() {
+    # Let Maven resolve the current reactor instead of guessing from raw POMs.
+    if [ "$MODULE_REL" != . ] && [ "$ACTION" != reuse ]; then return 0; fi
     [ ! -f "$1" ] || ! cache_inputs | cmp -s - "$MARKER" ||
       find "$PROJECT_ROOT" \( -name .git -o -name target -o -name build -o -name node_modules -o -name .idea -o -name .vscode -o -name .winc -o -name out -o -name dist \) -prune -o -name pom.xml -newer "$1" -print | grep -q .
   }
@@ -532,8 +538,18 @@ if [ "$BUILD_TOOL" = "maven" ]; then
   if [ "$HAS_SYSTEM_SCOPE" = "1" ] && [ ! -f "$SYS_CP_FILE" ]; then
     fail "System-scope dependency classpath file not found: $SYS_CP_FILE. Run without Fast Restart first." 2
   fi
-  if [ "$NEED_CP$NEED_SYS_CP" != 00 ]; then cache_inputs > "$MARKER"; fi
   DEPS=$(tr -d '\r\n' < "$CP_FILE")
+  remaining=$DEPS
+  while [ -n "$remaining" ]; do
+    entry=${remaining%%:*}
+    case "$entry" in
+      */target/classes|*/target/classes/)
+        [ -d "$entry" ] || fail "Dependency output missing: $entry. Rebuild or use build tool mode." 2 ;;
+    esac
+    [ "$entry" != "$remaining" ] || break
+    remaining=${remaining#*:}
+  done
+  if [ "$NEED_CP$NEED_SYS_CP" != 00 ]; then cache_inputs > "$MARKER"; fi
   SYS_DEPS=""
   [ -f "$SYS_CP_FILE" ] && SYS_DEPS=$(tr -d '\r\n' < "$SYS_CP_FILE")
   CLASSPATH="$CLASSES_DIR"

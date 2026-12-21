@@ -1044,8 +1044,19 @@ if ($Target.BuildTool -eq 'maven') {
     $marker = "$cpFile.inputs"
     $wrapper = $UseWrapper -and (Test-Path -LiteralPath (Join-Path $RootNorm 'mvnw.cmd') -PathType Leaf)
     $inputs = @($Target.ModuleDir, $UseWrapper, $wrapper, $MavenPref, $BuildProfiles) -join "`n"
+    # -am can also overwrite the exports of *other* runnable modules. Bind each
+    # marker to the exact lists produced by this module's successful launch.
+    function Get-ClasspathSnapshot {
+        $runtime = if ([IO.File]::Exists($cpFile)) { [IO.File]::ReadAllText($cpFile) }
+        $system = if ($hasSystemScope -and [IO.File]::Exists($sysCpFile)) { [IO.File]::ReadAllText($sysCpFile) }
+        return "$inputs`n$runtime`n$system"
+    }
     $matchesInputs = (Test-Path -LiteralPath $marker -PathType Leaf) -and
-        [IO.File]::ReadAllText($marker, [Text.Encoding]::UTF8) -ceq $inputs
+        [IO.File]::ReadAllText($marker, [Text.Encoding]::UTF8) -ceq (Get-ClasspathSnapshot)
+    if ($Target.ModuleRel -ne '.' -and $Action -ne 'reuse') {
+        # The active reactor (e.g. file-activated modules) is known only to Maven.
+        $matchesInputs = $false
+    }
     $needCp = -not $matchesInputs -or (Test-PomNewerThanClasspath -RootNorm $RootNorm -ClasspathFile $cpFile)
     $needSysCp = $hasSystemScope -and (-not $matchesInputs -or (Test-PomNewerThanClasspath -RootNorm $RootNorm -ClasspathFile $sysCpFile))
 
@@ -1150,11 +1161,15 @@ if ($Target.BuildTool -eq 'maven') {
     if ($hasSystemScope -and -not (Test-Path -LiteralPath $sysCpFile -PathType Leaf)) {
         Fail "检测到项目含 system 作用域依赖，但未找到 $sysCpFile。请先点击一次「Spring Boot：启动」生成依赖列表。" 2
     }
-    if ($needCp -or $needSysCp) {
-        [IO.File]::WriteAllText($marker, $inputs, $Utf8NoBom)
-    }
-
     $deps = [IO.File]::ReadAllText($cpFile, [Text.Encoding]::UTF8).TrimEnd([char[]]@(13, 10))
+    foreach ($entry in ($deps -split ';')) {
+        if ($entry -match '[/\\]target[/\\]classes[/\\]?$' -and -not [IO.Directory]::Exists($entry)) {
+            Fail "依赖模块输出目录不存在：$entry。请重新编译或使用构建工具模式。" 2
+        }
+    }
+    if ($needCp -or $needSysCp) {
+        [IO.File]::WriteAllText($marker, (Get-ClasspathSnapshot), $Utf8NoBom)
+    }
     $sysDeps = if (Test-Path -LiteralPath $sysCpFile -PathType Leaf) {
         [IO.File]::ReadAllText($sysCpFile, [Text.Encoding]::UTF8).TrimEnd([char[]]@(13, 10))
     } else {
