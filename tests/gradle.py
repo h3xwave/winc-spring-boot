@@ -53,6 +53,28 @@ tasks.register('bootRun', JavaExec) {
         self.launch(r"Demo: it's a\path $value in John's folder", SB_WORK_DIR="John's folder",
                     SB_JVM_ARGS=r'''-Dmessage="it's a\path $value"''')
 
+    def test_only_selected_project(self):
+        (self.root / 'settings.gradle').write_text("include 'nested:app', 'other'\n")
+        (self.root / 'other').mkdir()
+        (self.root / 'nested/app').mkdir(parents=True)
+        with (self.root / 'build.gradle').open('a') as build:
+            build.write('''
+project(':other') {
+    tasks.register('bootRun', JavaExec) { doFirst { throw new GradleException('started other') } }
+}
+project(':nested:app') {
+    tasks.register('bootRun', JavaExec) {
+        classpath = rootProject.sourceSets.main.runtimeClasspath
+        mainClass.set('Demo')
+    }
+}
+gradle.taskGraph.whenReady {
+    assert project(':other').tasks.bootRun.systemProperties.message == null
+}
+''')
+        self.launch('Demo: root in ', SB_JVM_ARGS='-Dmessage=root')
+        self.launch('Demo: nested in app', SB_APP='gradle|nested/app|Demo', SB_JVM_ARGS='-Dmessage=nested')
+
 
 if __name__ == '__main__':
     unittest.main()

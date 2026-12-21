@@ -1200,7 +1200,7 @@ if ($Target.BuildTool -eq 'maven') {
     # Gradle project
     $gradle = Resolve-GradleExe -RootNorm $RootNorm -UseWrapper $UseWrapper
     $task = if ($Target.ModuleRel -eq '.') {
-        'bootRun'
+        ':bootRun'
     } else {
         ':' + ($Target.ModuleRel -replace '/', ':') + ':bootRun'
     }
@@ -1227,8 +1227,10 @@ if ($Target.BuildTool -eq 'maven') {
     $prevProfile = $env:SPRING_PROFILES_ACTIVE
     $prevJvmJson = $env:SB_GRADLE_JVM_JSON
     $prevWorkDir = $env:SB_GRADLE_WORK_DIR
+    $prevModule = $env:SB_GRADLE_MODULE
     Push-Location -LiteralPath $RootNorm
     try {
+        $env:SB_GRADLE_MODULE = $Target.ModuleRel
         $env:SB_GRADLE_JVM_JSON = ConvertTo-Json -InputObject $allJvm -Compress
         $env:SB_GRADLE_WORK_DIR = if ($WorkDirText) { $RunWorkDir } else { $null }
         if ($Profiles) {
@@ -1243,6 +1245,7 @@ if ($Target.BuildTool -eq 'maven') {
         Pop-Location
         $env:SB_GRADLE_JVM_JSON = $prevJvmJson
         $env:SB_GRADLE_WORK_DIR = $prevWorkDir
+        $env:SB_GRADLE_MODULE = $prevModule
         if ($Profiles) {
             if ($null -eq $prevProfile) {
                 Remove-Item Env:\SPRING_PROFILES_ACTIVE -ErrorAction SilentlyContinue

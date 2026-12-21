@@ -10,9 +10,13 @@ Status: implemented
 
 两端都加载随插件分发的 `boot-run.init.gradle`。工作目录和 JDWP/JVM 参数只通过环境传递。PowerShell 将已分词的数组编码为 JSON；POSIX 保留引号，复用 Gradle 随附的 Ant 分词器，不执行表达式。Git Bash 的目录先转换为 Windows JVM 可读路径。
 
+根项目也用完整任务名 `:bootRun`。脚本只在主构建按绝对项目路径查找任务，并核对模块目录；目录与项目路径不一致时拒绝启动，避免改到同名项目。`test_only_selected_project` 同时验证根项目、嵌套子项目和未选中的任务。
+
 ## Alternatives considered
 
 补转义改动少，却要求两端同时维护 Groovy 字面量规则。统一用 JSON 便于校验，但在 POSIX 启动 Gradle 时还要引入额外的编码器。
+
+用 `allprojects` 不用查找目标，却会改到其他模块；根项目省略冒号还会让 Gradle 递归选择同名任务。
 
 ## Consequences
 

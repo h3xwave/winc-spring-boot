@@ -5,12 +5,17 @@ import org.apache.tools.ant.types.Commandline
 def json = System.getenv('SB_GRADLE_JVM_JSON')
 def jvm = json ? new JsonSlurper().parseText(json) : Commandline.translateCommandline(System.getenv('SB_GRADLE_JVM_TEXT') ?: '').toList()
 def cwd = System.getenv('SB_GRADLE_WORK_DIR')
+def moduleDir = System.getenv('SB_GRADLE_MODULE')
+def projectPath = moduleDir == '.' ? ':' : ':' + moduleDir.replace('/', ':')
 
 gradle.projectsEvaluated { build ->
-    build.rootProject.allprojects { p ->
-        p.tasks.matching { it.name == 'bootRun' }.configureEach { task ->
-            if (jvm) task.jvmArgs(jvm)
-            if (cwd) task.workingDir(cwd)
-        }
+    if (build.parent != null) return // buildSrc and included builds use the same init script.
+    def target = build.rootProject.project(projectPath)
+    if (target.projectDir.canonicalFile != new File(build.rootProject.projectDir, moduleDir).canonicalFile) {
+        throw new GradleException("Gradle project ${projectPath} does not match module directory ${moduleDir}")
+    }
+    target.tasks.named('bootRun').configure { task ->
+        if (jvm) task.jvmArgs(jvm)
+        if (cwd) task.workingDir(cwd)
     }
 }
