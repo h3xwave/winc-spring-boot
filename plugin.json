@@ -89,7 +89,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -111,7 +115,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -132,7 +140,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -154,7 +166,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -177,7 +193,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -201,7 +221,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -222,7 +246,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         },
         "output": "notify"
@@ -245,7 +273,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         },
         "output": "notify"
@@ -291,7 +323,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -303,7 +339,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -315,7 +355,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -327,7 +371,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -339,7 +387,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       }
@@ -374,7 +426,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ],
           "extensions": [
             "java",
@@ -394,7 +450,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ],
           "extensions": [
             "java",
@@ -410,7 +470,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       },
@@ -420,7 +484,11 @@
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
-            "pom.xml"
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
           ]
         }
       }

@@ -1,0 +1,55 @@
+import groovy.json.JsonSlurper
+import java.util.jar.JarFile
+
+// A command-line init script also runs in buildSrc and included builds.
+if (gradle.parent != null) return
+
+def request = new JsonSlurper().parseText(System.getenv('WINC_GRADLE_JSON'))
+def app = request.App
+def root = new File(request.Root).canonicalFile
+def module = new File(root, app.module).canonicalFile
+def compileOnly = request.Mode == 'compile-reload'
+
+gradle.projectsLoaded { build ->
+    def projects = build.rootProject.allprojects.findAll { it.projectDir.canonicalFile == module }
+    if (build.rootProject.projectDir.canonicalFile != root || projects.size() != 1) {
+        throw new GradleException("Expected one Gradle project for ${module} under ${root}")
+    }
+    def target = projects.first()
+    def name = compileOnly ? 'classes' : 'bootRun'
+    build.startParameter.setTaskNames([target.absoluteProjectPath(name)])
+
+    build.projectsEvaluated {
+        def task = target.tasks.getByName(name)
+        if (compileOnly) return
+        if (!(task instanceof JavaExec)) throw new GradleException("${task.path} must be a JavaExec task")
+        task.mainClass.set(app.mainClass)
+        if (app.workingDirectory) task.workingDir(app.workingDirectory)
+        if (app.jvmArgs) task.jvmArgs(app.jvmArgs)
+        if (app.args != null) task.setArgs(app.args)
+        if (app.profiles) task.environment('SPRING_PROFILES_ACTIVE', app.profiles.join(','))
+        task.environment.remove('WINC_GRADLE_JSON')
+
+        if (request.Mode == 'reuse') {
+            // Excluding classes alone still schedules other producers, e.g. dependency JARs.
+            build.taskGraph.whenReady { graph ->
+                graph.allTasks.findAll { it != task }.each { it.enabled = false }
+            }
+            task.doFirst {
+                def bytecode = app.mainClass.replace('.', '/') + '.class'
+                def found = task.classpath.files.any { file ->
+                    if (file.isDirectory()) return new File(file, bytecode).isFile()
+                    if (!file.isFile()) return false
+                    try {
+                        return new JarFile(file).withCloseable { jar -> jar.getJarEntry(bytecode) != null }
+                    } catch (java.util.zip.ZipException ignored) {
+                        return false // Java classpaths may include non-archive files.
+                    }
+                }
+                if (!found) {
+                    throw new GradleException("No compiled ${app.mainClass} on ${task.path} classpath. Run without reuse first.")
+                }
+            }
+        }
+    }
+}

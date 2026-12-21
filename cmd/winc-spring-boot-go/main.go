@@ -38,7 +38,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	mode := args[0]
 	flags := flag.NewFlagSet(mode, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	root := flags.String("root", ".", "Maven workspace")
+	root := flags.String("root", ".", "Maven or Gradle workspace")
 	var activeFile, appID string
 	var port int
 	var suspend bool
@@ -77,6 +77,9 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 			return err
 		}
 		fmt.Fprintf(stdout, "[Spring Boot] JDWP localhost:%d (suspend=%t)\n", port, suspend)
+	}
+	if p.Gradle {
+		return gradleLaunch(ctx, p.Root, app, mode, stdout, stderr)
 	}
 	return launch(ctx, p.Root, app, mode, stdout, stderr)
 }
