@@ -46,6 +46,9 @@ func TestReuseCache(t *testing.T) {
 	if _, err := c.load(a); err == nil {
 		t.Fatal("accepted a missing cache")
 	}
+	if err := c.beforeCompile(a); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		if err := c.save(m, a, cp); err != nil {
 			t.Fatal(err)
@@ -76,6 +79,9 @@ func TestReuseRequiresMatchingBuild(t *testing.T) {
 			m, a, cp := reuseFixture(t)
 			c, err := m.reuseCache(a)
 			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.beforeCompile(a); err != nil {
 				t.Fatal(err)
 			}
 			if err := c.save(m, a, cp); err != nil {
@@ -135,6 +141,9 @@ func TestReuseRejectsUntrustedOrUnstableBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := c.beforeCompile(a); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.save(m, a, cp+string(os.PathListSeparator)+filepath.Join(m.root, "missing.jar")); err == nil {
 		t.Fatal("accepted missing JAR as an empty module")
 	}
@@ -156,7 +165,10 @@ func TestReuseInputScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(c.root, a.Module, "custom resources")
-	if err := c.save(m, a, cp, dir); err != nil {
+	if err := c.beforeCompile(a, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.save(m, a, cp); err != nil {
 		t.Fatal(err)
 	}
 	putReuseFile(t, filepath.Join(c.root, "unrelated/src/main/java/Large.java"), "outside this classpath")
@@ -172,7 +184,7 @@ func TestReuseInputScope(t *testing.T) {
 		t.Fatal("accepted new resource in previously absent directory")
 	}
 	for _, bad := range []string{c.root, t.TempDir(), "relative"} {
-		if err := c.save(m, a, cp, bad); err == nil {
+		if err := c.beforeCompile(a, bad); err == nil {
 			t.Fatalf("cached unbounded input %q", bad)
 		}
 	}
@@ -184,5 +196,33 @@ func TestReuseInputScope(t *testing.T) {
 	putReuseFile(t, filepath.Join(c.root, "pom.xml"), `<project><build><sourceDirectory>custom</sourceDirectory></build></project>`)
 	if _, err := c.siblingInputs(filepath.Join(c.root, "lib")); err == nil {
 		t.Fatal("unverified inherited source layout was accepted")
+	}
+}
+
+func TestReuseRejectsDeletionDuringCompile(t *testing.T) {
+	for _, rel := range []string{"module one/src/main/resources", "module one/custom resources", "lib/src/main/resources"} {
+		t.Run(rel, func(t *testing.T) {
+			m, a, cp := reuseFixture(t)
+			file := filepath.Join(m.root, rel, "message.txt")
+			putReuseFile(t, file, "OLD")
+			c, err := m.reuseCache(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.beforeCompile(a, filepath.Join(c.root, a.Module, "custom resources")); err != nil {
+				t.Fatal(err)
+			}
+			// Simulate Maven copying the resource just before the editor deletes it.
+			putReuseFile(t, filepath.Join(filepath.SplitList(cp)[0], "message.txt"), "OLD")
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.save(m, a, cp); err == nil {
+				t.Fatal("published stale output after deletion")
+			}
+			if _, err := c.load(a); err == nil {
+				t.Fatal("reused stale output after deletion")
+			}
+		})
 	}
 }
