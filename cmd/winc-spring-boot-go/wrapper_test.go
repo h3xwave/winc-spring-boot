@@ -12,6 +12,23 @@ import (
 	"testing"
 )
 
+func TestHomebrewMaven(t *testing.T) {
+	root := t.TempDir()
+	java := "java"
+	if runtime.GOOS == "windows" {
+		java = "java.exe"
+	}
+	entryFile(t, root, "bin/"+java, "")
+	entryFile(t, root, "libexec/bin/m2.conf", "")
+	entryFile(t, root, "libexec/boot/plexus-classworlds-fixture.jar", "")
+	t.Setenv("JAVA_HOME", root)
+	t.Setenv("MAVEN_HOME", root)
+	got, err := binaries(root)
+	if err != nil || got.mavenHome != filepath.Join(root, "libexec") {
+		t.Fatalf("unexpected Maven distribution: %+v %v", got, err)
+	}
+}
+
 func TestProjectWrapper(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "O'Neil project with spaces")
 	java, wrapper := "java", "mvnw"

@@ -6,10 +6,12 @@ Winc 插件 `h3xwave.spring-boot-go` 可发现并启动 Spring Boot 应用。打
 
 ## 安装
 
-1. 在 Windows 或 Linux 上安装 Winc 0.3.978+、JDK 17+。优先使用可信项目根目录的 Wrapper，否则使用已安装的 Maven 3.x 或 Gradle（已测 8.13）。配置 `JAVA_HOME`、`MAVEN_HOME` 或 `PATH`。Wrapper 失败不回退；Windows 批处理需使用不含命令特殊字符的本地路径。
+1. 在 Windows、Linux 或 macOS 上安装 Winc 0.3.978+、JDK 17+。优先使用可信项目根目录的 Wrapper，否则使用已安装的 Maven 3.x 或 Gradle（已测 8.13）。配置 `JAVA_HOME`、`MAVEN_HOME` 或 `PATH`。Wrapper 失败不回退；Windows 批处理需使用不含命令特殊字符的本地路径。
 2. 从 [Releases](https://github.com/h3xwave/winc-spring-boot/releases) 选择对应系统和 CPU 架构的插件 ZIP 并解压，不要下载 **Source code**。正式发布前，可登录 GitHub 下载 [main 分支临时构建](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain)。也可使用 Go 1.23+ 在仓库根目录执行 `go build -o ./dist/ ./cmd/winc-spring-boot-go`。
-3. 打开 Winc 前，将 `dist` 目录的绝对路径加入 `PATH`。Linux 下如有需要，给 `dist/winc-spring-boot-go` 添加执行权限。用 `winc-spring-boot-go --version` 确认版本为 `0.1.0`。运行已构建的启动器不需要安装 Go。
-4. 如未启用插件模块，先在「设置 → 模块」中开启。在「设置 → 插件 → 添加插件 → 加载开发插件」中选择包含 `plugin.json` 的根目录，启用插件并批准运行启动器。只在信任的项目中运行，Maven 构建可以执行项目中的代码。
+3. 将 `dist` 目录的绝对路径加入 Winc 能读取的 `PATH`。Linux 和 macOS 下如有需要，执行 `chmod +x dist/winc-spring-boot-go`。用 `winc-spring-boot-go --version` 确认版本为 `0.1.0`。运行已构建的启动器不需要安装 Go。
+4. 如未启用插件模块，先在「设置 → 模块」中开启。在「设置 → 插件 → 添加插件 → 加载开发插件」中选择包含 `plugin.json` 的根目录，启用插件并批准运行启动器。只在信任的项目中运行，构建工具和 Wrapper 可以执行项目中的代码。
+
+macOS：Apple Silicon 选 `ARM64`，Intel 选 `X64`。构建产物未经 Apple 公证，请核对发布校验和并遵循系统安全提示。图形应用不一定继承终端的 `PATH`。支持 Homebrew 的 Maven 布局，必要时将 `MAVEN_HOME` 指向 `$(brew --prefix maven)/libexec`。
 
 仅通过 Git URL 安装**不会**构建启动器或将它加入 `PATH`。仍需按第 2、3 步安装同版本的二进制文件，保留解压目录，修改 `PATH` 后重启 Winc。
 

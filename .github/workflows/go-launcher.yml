@@ -33,6 +33,10 @@ jobs:
             binary: winc-spring-boot-go
           - os: windows-latest
             binary: winc-spring-boot-go.exe
+          - os: macos-15
+            binary: winc-spring-boot-go
+          - os: macos-15-intel
+            binary: winc-spring-boot-go
     steps:
       - uses: actions/checkout@v6
         with:

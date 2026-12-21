@@ -41,6 +41,7 @@ func TestSystemScope(t *testing.T) {
 	}
 	t.Setenv("LOCALAPPDATA", base)
 	t.Setenv("XDG_CACHE_HOME", base)
+	t.Setenv("HOME", base)
 	t.Setenv("MAVEN_OPTS", `-Dmaven.repo.local="`+local+`"`)
 	t.Setenv("MAVEN_ARGS", "")
 	if os.Getenv("WINC_TEST_OFFLINE") == "1" {

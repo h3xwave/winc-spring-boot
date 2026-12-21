@@ -6,10 +6,12 @@ Winc plugin `h3xwave.spring-boot-go` discovers and runs Spring Boot applications
 
 ## Installation
 
-1. Install Winc 0.3.978+ and JDK 17+ on Windows or Linux. Use a trusted project Wrapper or install Maven 3.x or Gradle (tested with 8.13). Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system tools; Windows batch files require a local path without command metacharacters.
+1. Install Winc 0.3.978+ and JDK 17+ on Windows, Linux or macOS. Use a trusted project Wrapper or install Maven 3.x or Gradle (tested with 8.13). Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system tools; Windows batch files require a local path without command metacharacters.
 2. Download the ZIP for your OS and CPU from [Releases](https://github.com/h3xwave/winc-spring-boot/releases) and extract it. Choose the named package, not **Source code**. Before a release, [main builds](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain) provide temporary, signed-in downloads. To build from source, use Go 1.23+ in the repository root: `go build -o ./dist/ ./cmd/winc-spring-boot-go`.
-3. Add the absolute `dist` directory to `PATH` before opening Winc. On Linux, grant `dist/winc-spring-boot-go` execute permission if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
-4. Enable **Plugins** under **Settings → Modules** if needed. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: Maven can execute project code.
+3. Add the absolute `dist` directory to the `PATH` visible to Winc. On Linux and macOS, use `chmod +x dist/winc-spring-boot-go` if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
+4. Enable **Plugins** under **Settings → Modules** if needed. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: build tools and Wrappers can execute project code.
+
+On macOS choose `ARM64` for Apple Silicon or `X64` for Intel. Builds are not Apple-notarized. Check the release checksum and follow macOS security prompts. GUI apps may not inherit your terminal's `PATH`. Homebrew Maven is supported; if necessary point `MAVEN_HOME` at `$(brew --prefix maven)/libexec`.
 
 Installing by Git URL alone does **not** build or install the launcher. Install the matching binary as in steps 2–3, and restart Winc when changing `PATH`. Keep the extracted directory in place.
 
