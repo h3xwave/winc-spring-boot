@@ -11,7 +11,7 @@ A universal declarative Winc v1 plugin (`h3xwave.spring-boot`) for discovering a
 - **Direct launch mode (default for Maven)**: Runs `compile` with `-pl <module> -am`, exports the runtime (and `system`, when present) classpath only when `pom.xml` changes, and launches `java` directly (using `@argfile` automatically when the Windows classpath is long).
 - **Build tool mode**: Optional `mvn spring-boot:run` mode for Maven; Gradle uses `bootRun` with a bundled init script that reads JVM/JDWP args and the optional working directory from the environment.
 - **JDWP debug launch**: Starts with `-agentlib:jdwp=transport=dt_socket,server=y,suspend=n|y,address=127.0.0.1:<port>` for attaching IDEA / VS Code Remote JVM Debug or `jdb`.
-- **Fast restart & DevTools reload**: Includes a no-build quick restart command and a background incremental compile command.
+- **Fast restart & DevTools reload**: Maven direct mode and Gradle can reuse existing outputs. Background incremental compilation is also available. Gradle restart runs only the selected `bootRun` task in the main build, skipping compilation, resources, dependency jars and custom prerequisite/finalizer tasks. Run normally first and after changes. Gradle still configures the build and resolves dependencies; build logic, included builds and actions inside `bootRun` can still run. Configuration cache is disabled for this restart only.
 - **Context actions & shortcuts**: Toolbar buttons (`Run`, `Debug`, `Fast Restart`, `Incremental Compile`, `Spring Boot Config`), status bar configuration dialog, right-click actions on `.java`/`.kt` main classes, and `ctrl+alt+r` / `ctrl+alt+d` shortcuts.
 
 ## Requirements

@@ -21,4 +21,17 @@ gradle.projectsEvaluated { build ->
         if (jvm) task.jvmArgs(jvm)
         if (cwd) task.workingDir(cwd)
     }
+    if (System.getenv('SB_GRADLE_REUSE') == 'true') {
+        // Classpath producers (including dependency jars) need not be dependencies of `classes`.
+        build.taskGraph.whenReady { graph ->
+            def run = target.tasks.named('bootRun').get()
+            def bytecode = entryPoint.replace('.', '/') + '.class'
+            if (!run.classpath.files.any { it.isDirectory() && new File(it, bytecode).isFile() }) {
+                throw new GradleException("No compiled ${entryPoint} on bootRun classpath. Run without Fast Restart first.")
+            }
+            graph.allTasks.each { task ->
+                if (task != run) task.enabled = false
+            }
+        }
+    }
 }

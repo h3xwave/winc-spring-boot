@@ -41,7 +41,7 @@ tasks.register('bootRun', JavaExec) {
     }
 }''')
 
-    def launch(self, expected, action='run', **inputs):
+    def launch(self, expected, action='run', *, fail=False, **inputs):
         env = {k: v for k, v in os.environ.items() if not k.startswith('SB_')}
         env.update(SB_APP='gradle|.|Demo', LOCALAPPDATA=str(self.root), XDG_STATE_HOME=str(self.root))
         env.update(inputs)
@@ -56,7 +56,7 @@ tasks.register('bootRun', JavaExec) {
             with self.subTest(launcher=cmd[0]):
                 result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         encoding='utf-8', errors='replace', timeout=120)
-                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(result.returncode == 0, not fail, result.stdout)
                 self.assertIn(expected, result.stdout)
 
     def test_literal_inputs(self):
@@ -91,6 +91,29 @@ gradle.taskGraph.whenReady {
     public static void main(String[] args) { System.out.println("Other: " + args[0]); }
 }''')
         self.launch('Other: --ok', SB_APP='gradle|.|Other', SB_APP_ARGS='--ok')
+
+    def test_reuse_runs_existing_bytecode_only(self):
+        (self.root / 'settings.gradle').write_text("include 'lib'\n")
+        lib = self.root / 'lib/src/main/java/Lib.java'
+        lib.parent.mkdir(parents=True)
+        lib.write_text('public class Lib { public static String value() { return "previous"; } }')
+        with (self.root / 'build.gradle').open('a') as build:
+            build.write("project(':lib') { apply plugin: 'java' }\ndependencies { implementation project(':lib') }\n")
+        main = self.root / 'src/main/java/Demo.java'
+        main.write_text('''public class Demo {
+    public static void main(String[] args) { System.out.println(Lib.value() + ":" + System.getProperty("message")); }
+}''')
+        self.launch('Run without Fast Restart first', 'reuse', fail=True)
+        self.launch('previous:null')
+        main.write_text('not valid java')
+        lib.write_text('not valid java either')
+        (self.root / 'gradle.properties').write_text('org.gradle.configuration-cache=true\n')
+        with (self.root / 'build.gradle').open('a') as build:
+            build.write('''
+tasks.register('prepareLaunch') { doLast { throw new GradleException('unexpected prerequisite') } }
+tasks.named('bootRun') { dependsOn 'prepareLaunch' }
+''')
+        self.launch('previous:existing', 'reuse', SB_JVM_ARGS='-Dmessage=existing')
 
 
 if __name__ == '__main__':

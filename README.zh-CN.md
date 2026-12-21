@@ -11,7 +11,7 @@
 - **直启模式（Maven 默认，推荐）**：从项目根目录执行 `compile`（多模块自动带 `-pl <module> -am`），仅在首次运行或 `pom.xml` 变更时导出 runtime（及项目含 `<scope>system</scope>` 时的 system）classpath，直接用 `java` 启动（Windows 下 classpath 超长时自动切换 `@argfile`）。
 - **构建工具模式**：Maven 可选切换为 `spring-boot:run`；Gradle 使用 `bootRun`，由插件内置的固定 init script 从环境变量读取 JVM/JDWP 参数与可选工作目录。
 - **JDWP 调试启动**：监听 `127.0.0.1:<端口>`（默认 `5005`），供 IDEA / VS Code Remote JVM Debug 或终端 `jdb -attach 127.0.0.1:5005` 附加。
-- **快速重跑与热重载**：提供跳过编译的「快速重跑」与后台「增量编译（DevTools 热重载）」命令。
+- **快速重跑与热重载**：Maven 直启模式和 Gradle 可复用已有产物重跑，另提供后台增量编译。Gradle 快速重跑在主构建中只执行选中的 `bootRun`，跳过编译、资源处理、依赖模块打包和自定义前置、收尾任务。首次或改动后请正常启动。Gradle 仍配置项目并解析依赖，构建逻辑、复合构建中的其他构建和 `bootRun` 内部动作仍可能执行；仅本次禁用配置缓存。
 - **快捷入口**：
   - 标签栏下方插件工具栏：启动、调试、快速重跑、增量编译、Spring Boot 配置
   - 底部状态栏：`Spring Boot 配置` 弹窗（下拉自动列出扫描到的入口类）

@@ -561,6 +561,11 @@ else
   [ -n "$PROFILES" ] && export SPRING_PROFILES_ACTIVE="$PROFILES"
   set -- "$TASK" --init-script "$INIT_SCRIPT"
   [ -n "$APP_ARGS" ] && set -- "$@" "--args=$APP_ARGS"
+  export SB_GRADLE_REUSE=false
+  if [ "$ACTION" = "reuse" ]; then
+    SB_GRADLE_REUSE=true
+    set -- "$@" -Dorg.gradle.configuration-cache=false -Dorg.gradle.unsafe.configuration-cache=false
+  fi
   unset SB_GRADLE_JVM_JSON
   [ "$IS_DEBUG" = "1" ] && JVM_ARGS="$JDWP_ARG $JVM_ARGS"
   if [ -n "$WORK_DIR_CFG" ] && command -v cygpath >/dev/null 2>&1; then

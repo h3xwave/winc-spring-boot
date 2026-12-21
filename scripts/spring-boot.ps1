@@ -1213,6 +1213,9 @@ if ($Target.BuildTool -eq 'maven') {
     }
 
     $gradleArgs += @('--init-script', (Join-Path $PSScriptRoot 'boot-run.init.gradle'))
+    if ($Action -eq 'reuse') {
+        $gradleArgs += @('-Dorg.gradle.configuration-cache=false', '-Dorg.gradle.unsafe.configuration-cache=false')
+    }
 
     if ($DryRun) {
         Write-Output "[DryRun] MODE: gradle-bootRun"
@@ -1229,10 +1232,12 @@ if ($Target.BuildTool -eq 'maven') {
     $prevWorkDir = $env:SB_GRADLE_WORK_DIR
     $prevModule = $env:SB_GRADLE_MODULE
     $prevMain = $env:SB_GRADLE_MAIN
+    $prevReuse = $env:SB_GRADLE_REUSE
     Push-Location -LiteralPath $RootNorm
     try {
         $env:SB_GRADLE_MODULE = $Target.ModuleRel
         $env:SB_GRADLE_MAIN = $Target.Fqcn
+        $env:SB_GRADLE_REUSE = if ($Action -eq 'reuse') { 'true' } else { 'false' }
         $env:SB_GRADLE_JVM_JSON = ConvertTo-Json -InputObject $allJvm -Compress
         $env:SB_GRADLE_WORK_DIR = if ($WorkDirText) { $RunWorkDir } else { $null }
         if ($Profiles) {
@@ -1249,6 +1254,7 @@ if ($Target.BuildTool -eq 'maven') {
         $env:SB_GRADLE_WORK_DIR = $prevWorkDir
         $env:SB_GRADLE_MODULE = $prevModule
         $env:SB_GRADLE_MAIN = $prevMain
+        $env:SB_GRADLE_REUSE = $prevReuse
         if ($Profiles) {
             if ($null -eq $prevProfile) {
                 Remove-Item Env:\SPRING_PROFILES_ACTIVE -ErrorAction SilentlyContinue
