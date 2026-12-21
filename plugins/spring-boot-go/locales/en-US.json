@@ -1,7 +1,0 @@
-{
-  "plugin.name": "Spring Boot (Go preview)",
-  "plugin.description": "Run explicitly configured Maven Spring Boot applications with the external Go launcher.",
-  "input.app": "Application",
-  "command.run": "Spring Boot (Go): Run",
-  "command.selected": "Spring Boot (Go): Choose application"
-}

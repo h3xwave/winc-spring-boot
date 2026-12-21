@@ -1,32 +1,42 @@
-# Spring Boot Plugin for Winc
+# Spring Boot (Go) 0.0.2
 
-[中文说明](README.zh-CN.md) · English
+[简体中文](README.zh-CN.md)
 
-A universal declarative Winc v1 plugin (`h3xwave.spring-boot`) for discovering and running Spring Boot applications in Maven and Gradle (including multi-module) projects.
-
-## Features
-
-- **Multi-app auto-discovery**: Scans `@SpringBootApplication` classes with `main` methods, `spring-boot-maven-plugin` `<mainClass>` / `<start-class>` declarations in `pom.xml`, and `springBoot.mainClass` in `build.gradle(.kts)`.
-- **Module-aware launch & per-app config**: Clicking toolbar `Run` / `Debug` automatically picks the app for the active file's module; the **Spring Boot Config** dialog lets you switch apps and remembers profiles, JVM args, program args, and optional working directory independently per app.
-- **Direct launch mode (default for Maven)**: Runs `compile` with `-pl <module> -am`, exports the runtime (and `system`, when present) classpath only when `pom.xml` changes, and launches `java` directly (using `@argfile` automatically when the Windows classpath is long).
-- **Build tool mode**: Optional `mvn spring-boot:run` mode for Maven; Gradle always uses `bootRun` with a temporary init script for JVM/JDWP args and optional working directory.
-- **JDWP debug launch**: Starts with `-agentlib:jdwp=transport=dt_socket,server=y,suspend=n|y,address=127.0.0.1:<port>` for attaching IDEA / VS Code Remote JVM Debug or `jdb`.
-- **Fast restart & DevTools reload**: Includes a no-build quick restart command and a background incremental compile command.
-- **Context actions & shortcuts**: Toolbar buttons (`Run`, `Debug`, `Fast Restart`, `Incremental Compile`, `Spring Boot Config`), status bar configuration dialog, right-click actions on `.java`/`.kt` main classes, and `ctrl+alt+r` / `ctrl+alt+d` shortcuts.
-
-## Requirements
-
-- Winc `>=0.3.798`
-- JDK (`java` on `PATH`, or configure `JAVA_HOME` in plugin settings)
-- Maven (`mvnw` / `mvnd` / `mvn`) for Maven projects, or Gradle (`gradlew` / `gradle`) for Gradle projects
-- Windows PowerShell (`powershell`) on Windows, or POSIX `sh` on macOS/Linux/WSL/SSH
+Winc plugin `h3xwave.spring-boot-go` runs Maven Spring Boot applications configured in the workspace.
 
 ## Installation
 
-1. Open **Settings > Plugins > Add Plugin** in Winc.
-2. Select **Install from ZIP** and choose `h3xwave.spring-boot-0.0.1.zip`, install from Git URL `https://github.com/h3xwave/winc-spring-boot.git`, or **Load Development Plugin** and choose this plugin directory.
-3. Enable **Spring Boot** and approve the script execution permission.
+1. Install Winc 0.3.978 or newer on Windows or Linux. Install JDK 17 or newer and a Maven 3.x distribution. Put Java and Maven on `PATH`, or point `JAVA_HOME` and `MAVEN_HOME` to their installations (for Maven, the directory containing `bin` and `boot`).
+2. Extract the **Go launcher** Actions artifact for your system, or build from the repository root with Go 1.23+ using `go build -o ./dist/ ./cmd/winc-spring-boot-go`.
+3. Add the absolute `dist` directory to `PATH` before opening Winc. On Linux, grant `dist/winc-spring-boot-go` execute permission if needed. Verify that `winc-spring-boot-go --version` reports `0.0.2`. The binary does not require Go at runtime.
+4. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: Maven can execute project code.
 
-## License
+## Configure an application
 
-MIT
+Open the Maven reactor root in Winc and create `.winc/spring-boot-go.json`. The `version` field identifies the project configuration format. Replace the module, class, paths and arguments for your project:
+
+```json
+{
+  "version": 1,
+  "defaultApp": "admin",
+  "apps": [
+    {
+      "id": "admin",
+      "label": "Admin server",
+      "module": "admin",
+      "mainClass": "example.AdminApplication",
+      "workingDirectory": "admin",
+      "profiles": [],
+      "mavenProfiles": [],
+      "jvmArgs": ["-Xmx1g"],
+      "args": ["--spring.main.banner-mode=off"]
+    }
+  ]
+}
+```
+
+Use `"module": "."` for an application in the root module. Paths in the example are relative to the workspace root. Use one JSON array element per JVM or application argument. Save edits before invoking a build.
+
+Click **Spring Boot (Go): Run** for the active file's configured module or configured default. Use **Choose application** if there is no unambiguous target. Choices come from the configuration file, not a source scan.
+
+Each launch uses the installed Maven 3.x Java bootstrap to compile the reactor, export the runtime classpath and query the output directory before launching Java directly. The runtime classpath includes standard compile/runtime dependencies, not `system`, `provided` or test dependencies.

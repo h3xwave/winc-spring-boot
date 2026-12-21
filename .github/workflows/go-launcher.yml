@@ -8,7 +8,9 @@ on:
       - 'go.sum'
       - 'cmd/**'
       - 'internal/**'
-      - 'plugins/spring-boot-go/**'
+      - 'plugin.json'
+      - 'locales/**'
+      - 'README*.md'
       - 'tests/go_launcher_integration.py'
   workflow_dispatch:
 
@@ -50,8 +52,12 @@ jobs:
         run: python tests/go_launcher_integration.py --binary dist/${{ matrix.binary }}
       - uses: actions/upload-artifact@v6
         with:
-          name: spring-boot-go-preview-${{ matrix.os }}
+          name: winc-spring-boot-go-0.0.2-${{ runner.os }}-${{ runner.arch }}
           path: |
             dist/${{ matrix.binary }}
-            plugins/spring-boot-go/
+            plugin.json
+            locales/
+            README.md
+            README.zh-CN.md
+            LICENSE
           if-no-files-found: error
