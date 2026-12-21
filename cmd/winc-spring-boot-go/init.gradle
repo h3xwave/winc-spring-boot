@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.util.jar.JarFile
 
 // A command-line init script also runs in buildSrc and included builds.
 if (gradle.parent != null) return
@@ -23,7 +24,7 @@ gradle.projectsLoaded { build ->
         if (compileOnly) return
         if (!(task instanceof JavaExec)) throw new GradleException("${task.path} must be a JavaExec task")
         task.mainClass.set(app.mainClass)
-        task.workingDir(app.workingDirectory)
+        if (app.workingDirectory) task.workingDir(app.workingDirectory)
         if (app.jvmArgs) task.jvmArgs(app.jvmArgs)
         if (app.args != null) task.setArgs(app.args)
         if (app.profiles) task.environment('SPRING_PROFILES_ACTIVE', app.profiles.join(','))
@@ -34,12 +35,20 @@ gradle.projectsLoaded { build ->
             build.taskGraph.whenReady { graph ->
                 graph.allTasks.findAll { it != task }.each { it.enabled = false }
             }
-        }
-        task.doFirst {
-            def bytecode = app.mainClass.replace('.', '/') + '.class'
-            def outputs = target.sourceSets.main.output.classesDirs.files
-            if (!classpath.files.any { outputs.contains(it) && new File(it, bytecode).isFile() }) {
-                throw new GradleException("No compiled ${app.mainClass} in ${task.path} module outputs. Run without reuse first.")
+            task.doFirst {
+                def bytecode = app.mainClass.replace('.', '/') + '.class'
+                def found = task.classpath.files.any { file ->
+                    if (file.isDirectory()) return new File(file, bytecode).isFile()
+                    if (!file.isFile()) return false
+                    try {
+                        return new JarFile(file).withCloseable { jar -> jar.getJarEntry(bytecode) != null }
+                    } catch (java.util.zip.ZipException ignored) {
+                        return false // Java classpaths may include non-archive files.
+                    }
+                }
+                if (!found) {
+                    throw new GradleException("No compiled ${app.mainClass} on ${task.path} classpath. Run without reuse first.")
+                }
             }
         }
     }

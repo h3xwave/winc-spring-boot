@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,14 +39,15 @@ func TestGradleLaunch(t *testing.T) {
 		}
 	}
 	write("settings.gradle", `rootProject.name = 'fixture'
-include 'service', 'lib'
+include 'service', 'lib', 'binary'
 project(':service').projectDir = file('apps/my app')`)
 	// A persistent daemon can still write to its cache after --stop returns on Windows.
 	write("gradle.properties", "org.gradle.daemon=false\norg.gradle.configuration-cache=true\n")
-	write("build.gradle", `allprojects {
+	write("build.gradle", `configure([rootProject, project(':service'), project(':lib')]) {
     apply plugin: 'java'
     tasks.register('bootRun', JavaExec) {
         mainClass = 'wrong.Default'
+        workingDir rootProject.file('project cwd')
         classpath = sourceSets.main.runtimeClasspath
         dependsOn 'prepareLaunch'
     }
@@ -53,8 +55,16 @@ project(':service').projectDir = file('apps/my app')`)
         doLast { println "PREPARE=" + project.path }
     }
 }
-project(':service') { dependencies { implementation project(':lib') } }`)
+project(':service') { dependencies { implementation project(':lib') } }
+project(':binary') {
+    tasks.register('bootRun', JavaExec) {
+        classpath = files(rootProject.tasks.named('jar'))
+        workingDir rootProject.file('project cwd')
+    }
+}`)
 	write("run here/marker", "")
+	write("project cwd/marker", "")
+	write("binary/marker", "")
 	write("lib/src/main/java/Lib.java", "class Lib {}")
 	const source = `package demo;
 public class App {
@@ -94,7 +104,22 @@ public class App {
 			t.Fatal(err)
 		}
 	}
-	launch("run", false, "WRAPPER_USED", "PREPARE=:service", expected)
+	// Drive the same CLI path as a toolbar invocation in a library that has
+	// no build file. The configured default, not the root application, wins.
+	config, err := json.Marshal(project{Version: 1, DefaultApp: a.ID, Apps: []app{a, {ID: "root", Module: ".", MainClass: "demo.App"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(configFile, string(config))
+	var log bytes.Buffer
+	if err := runCLI(context.Background(), []string{"run", "--root", root, "--file", "lib/src/main/java/Lib.java"}, &log, &log); err != nil {
+		t.Fatalf("run from library: %v\n%s", err, log.String())
+	}
+	for _, want := range []string{"WRAPPER_USED", "PREPARE=:service", expected} {
+		if !strings.Contains(log.String(), want) {
+			t.Fatalf("library selection missing %q:\n%s", want, log.String())
+		}
+	}
 	write(child, "invalid Java")
 	if err := gradleLaunch(context.Background(), root, a, "reuse", os.Stdout, os.Stderr); err == nil || !strings.Contains(err.Error(), "main source") {
 		t.Fatalf("stale source accepted: %v", err)
@@ -112,8 +137,13 @@ public class App {
 	launch("reuse", false, "APP=NEW|")
 	a.Module, a.WorkingDirectory = ".", ""
 	a.JVMArgs = append(a.JVMArgs, "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:0")
-	out := launch("debug", false, "Listening for transport dt_socket", "APP=ROOT|Gradle root|")
+	out := launch("debug", false, "Listening for transport dt_socket", "APP=ROOT|project cwd|")
 	if strings.Count(out, "APP=") != 1 {
 		t.Fatalf("root task selected more than one app:\n%s", out)
 	}
+	// No Java plugin, local sources or sourceSets in :binary. Only its task
+	// classpath knows how to build and load the application JAR.
+	a.Module, a.JVMArgs = "binary", nil
+	launch("run", false, ":binary:bootRun", "APP=ROOT|project cwd|")
+	launch("reuse", false, ":binary:bootRun", "APP=ROOT|project cwd|")
 }

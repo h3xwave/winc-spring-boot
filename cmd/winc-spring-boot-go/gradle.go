@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 //go:embed init.gradle
@@ -60,7 +61,14 @@ func gradleExecutable(root string) (string, error) {
 		wrapper += ".bat"
 	}
 	if _, err := os.Lstat(wrapper); !errors.Is(err, os.ErrNotExist) {
-		return wrapper, err
+		st, err := os.Stat(wrapper)
+		if err != nil {
+			return "", fmt.Errorf("inspect Gradle wrapper: %w", err)
+		}
+		if !st.Mode().IsRegular() {
+			return "", fmt.Errorf("Gradle wrapper is not a regular file: %s", wrapper)
+		}
+		return wrapper, nil
 	}
 	bin, err := exec.LookPath("gradle")
 	if err != nil {
@@ -72,17 +80,25 @@ func gradleExecutable(root string) (string, error) {
 func gradleLaunch(ctx context.Context, root string, a app, mode string, stdout, stderr io.Writer) error {
 	switch mode {
 	case "run", "debug", "reuse":
-		if err := validateMainSource(filepath.Join(root, a.Module), a); err != nil {
-			return err
+		// A JavaExec task may launch a JAR without a local source set. Still
+		// validate an explicitly selected source or an existing source candidate.
+		module := filepath.Join(root, a.Module)
+		for _, source := range a.sourcePaths() {
+			if _, err := os.Stat(filepath.Join(module, source)); a.MainSource == "" && errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err := validateMainSource(module, a); err != nil {
+				return err
+			}
+			break
 		}
-		if a.WorkingDirectory == "" {
-			a.WorkingDirectory = a.Module
-		}
-		if !filepath.IsAbs(a.WorkingDirectory) {
-			a.WorkingDirectory = filepath.Join(root, a.WorkingDirectory)
-		}
-		if st, err := os.Stat(a.WorkingDirectory); err != nil || !st.IsDir() {
-			return fmt.Errorf("application working directory does not exist: %s", a.WorkingDirectory)
+		if a.WorkingDirectory != "" {
+			if !filepath.IsAbs(a.WorkingDirectory) {
+				a.WorkingDirectory = filepath.Join(root, a.WorkingDirectory)
+			}
+			if st, err := os.Stat(a.WorkingDirectory); err != nil || !st.IsDir() {
+				return fmt.Errorf("application working directory does not exist: %s", a.WorkingDirectory)
+			}
 		}
 	case "compile-reload":
 	default:
@@ -113,9 +129,17 @@ func gradleLaunch(ctx context.Context, root string, a app, mode string, stdout, 
 	args := []string{"--no-configuration-cache", "--no-configure-on-demand", "--init-script", script}
 	env := append(os.Environ(), "WINC_GRADLE_JSON="+string(request))
 	if runtime.GOOS == "windows" {
+		for _, path := range []string{root, bin, script} {
+			if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) || strings.ContainsAny(path, "\x00\r\n\"&|<>^%!") {
+				return fmt.Errorf("unsupported Gradle batch path: %q", path)
+			}
+		}
 		// Expand quoted paths once; cmd.exe must never parse application arguments.
 		env = append(env, `WINC_GRADLE_BIN="`+bin+`"`, `WINC_GRADLE_INIT="`+script+`"`)
-		bin = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+		bin = commandProcessor()
+		if bin == "" {
+			return errors.New("set ComSpec or SystemRoot to locate cmd.exe by absolute path")
+		}
 		args[len(args)-1] = "%WINC_GRADLE_INIT%"
 		args = append([]string{"/d", "/v:off", "/c", "%WINC_GRADLE_BIN%"}, args...)
 	} else if st, err := os.Stat(bin); err == nil && st.Mode()&0o111 == 0 && bin == filepath.Join(root, "gradlew") {

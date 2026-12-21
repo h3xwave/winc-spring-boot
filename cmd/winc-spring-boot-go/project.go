@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -135,8 +134,7 @@ func (p project) selectApp(id string, file string) (app, error) {
 	if module, found := p.containingModule(file); found {
 		var matches []app
 		for _, a := range p.Apps {
-			rel, err := filepath.Rel(filepath.Join(p.Root, module), filepath.Join(p.Root, a.Module))
-			if err == nil && rel == "." {
+			if samePath(filepath.Join(p.Root, module), filepath.Join(p.Root, a.Module)) {
 				matches = append(matches, a)
 			}
 		}
@@ -167,10 +165,15 @@ func (p project) selectApp(id string, file string) (app, error) {
 	if p.DefaultApp != "" {
 		return p.selectApp(p.DefaultApp, "")
 	}
-	if len(p.Apps) == 1 {
+	if len(p.Apps) == 1 && (!p.Gradle || file == "") {
 		return p.Apps[0], nil
 	}
 	return app{}, errors.New("no application selected; choose an application or set defaultApp")
+}
+
+func samePath(a, b string) bool {
+	rel, err := filepath.Rel(a, b)
+	return err == nil && rel == "."
 }
 
 // Stop at the nearest module. A non-runnable sibling must not be
@@ -189,9 +192,20 @@ func (p project) containingModule(file string) (string, bool) {
 			return "", false
 		}
 		if p.Gradle {
-			// A subproject can be configured entirely by the root build.
-			if isGradleRoot(dir) || slices.ContainsFunc(p.Apps, func(a app) bool { return a.Module == rel }) {
-				return rel, true
+			// A nested directory can be a project with no build file. Don't
+			// assign arbitrary descendants to the first runnable ancestor.
+			known := isGradleRoot(dir)
+			for _, a := range p.Apps {
+				if !samePath(filepath.Join(root, a.Module), dir) {
+					continue
+				}
+				known = true
+				if a.MainSource != "" && samePath(filepath.Join(dir, a.MainSource), file) {
+					return rel, true
+				}
+			}
+			if known {
+				return rel, dir == filepath.Dir(file) || within(filepath.Join(dir, "src"), file)
 			}
 		} else if st, err := os.Stat(filepath.Join(dir, "pom.xml")); err == nil && st.Mode().IsRegular() {
 			return rel, true
