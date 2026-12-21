@@ -112,11 +112,9 @@ func (p project) selectApp(id string, file string) (app, error) {
 			if !filepath.IsAbs(file) {
 				file = filepath.Join(p.Root, file)
 			}
-			var exact []app
-			for _, a := range matches {
-				if a.matchesSource(filepath.Join(p.Root, module), file) {
-					exact = append(exact, a)
-				}
+			exact, err := matchActiveSource(filepath.Join(p.Root, module), file, matches)
+			if err != nil {
+				return app{}, err
 			}
 			if len(exact) != 0 {
 				matches = exact
@@ -141,18 +139,6 @@ func (p project) selectApp(id string, file string) (app, error) {
 		return p.Apps[0], nil
 	}
 	return app{}, errors.New("no application selected; choose an application or set defaultApp")
-}
-
-func (a app) matchesSource(module, file string) bool {
-	path, err := filepath.Rel(module, file)
-	if err != nil {
-		return false
-	}
-	path = filepath.ToSlash(path)
-	name := strings.ReplaceAll(a.MainClass, ".", "/")
-	return path == "src/main/java/"+name+".java" ||
-		path == "src/main/kotlin/"+name+".kt" ||
-		path == "src/main/kotlin/"+strings.TrimSuffix(name, "Kt")+".kt"
 }
 
 // Stop at the nearest Maven module. A non-runnable sibling must not be
