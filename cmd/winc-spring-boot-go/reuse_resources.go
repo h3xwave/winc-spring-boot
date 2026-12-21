@@ -69,12 +69,13 @@ func (c reuseCache) activeOutputs(cp string) map[string]string {
 	return outputs
 }
 
-func (c reuseCache) guardRemovedResources(cp string, receipts resourceReceipts) error {
+func (c reuseCache) guardRemovedResources(cp string, receipts, current resourceReceipts) error {
 	if len(receipts) == 0 {
 		return nil
 	}
 	for key, output := range c.activeOutputs(cp) {
-		for _, record := range receipts[key] {
+	records:
+		for _, record := range uniqueResourceProducers(receipts[key]) {
 			if !filepath.IsAbs(record.Source) || !within(c.root, record.Source) ||
 				!filepath.IsLocal(record.Relative) {
 				continue
@@ -86,6 +87,13 @@ func (c reuseCache) guardRemovedResources(cp string, receipts resourceReceipts) 
 			// destination. Only the exact previously copied bytes are evidence.
 			dst := filepath.Join(output, record.Relative)
 			if digest, err := plainDigest(dst); err == nil && digest == record.Digest {
+				// The just-built effective model can have a new source for
+				// this target, even though the old receipt was unambiguous.
+				for _, source := range current[key] {
+					if outputKey(source.Relative) == outputKey(record.Relative) && source.Digest == digest {
+						continue records
+					}
+				}
 				return fmt.Errorf("%w: %s", errRemovedResource, dst)
 			}
 		}
@@ -119,6 +127,7 @@ func plainDigest(path string) ([sha256.Size]byte, error) {
 func (c reuseCache) recordResources(cp string, appResources []mavenResource, receipts resourceReceipts) error {
 	paths := filepath.SplitList(cp)
 	outputs := c.activeOutputs(cp)
+	current := make(resourceReceipts)
 	for i, path := range paths {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
@@ -126,7 +135,7 @@ func (c reuseCache) recordResources(cp string, appResources []mavenResource, rec
 		}
 		key := outputKey(resolved)
 		output, present := outputs[key]
-		if !present {
+		if _, seen := current[key]; !present || seen {
 			continue
 		}
 		resources := appResources
@@ -148,6 +157,13 @@ func (c reuseCache) recordResources(cp string, appResources []mavenResource, rec
 			}
 			records = append(records, matched...)
 		}
+		current[key] = records
+	}
+	if err := c.guardRemovedResources(cp, receipts, current); err != nil {
+		return err
+	}
+	for key, records := range current {
+		records = uniqueResourceProducers(records)
 		if len(records) == 0 {
 			delete(receipts, key)
 		} else {
@@ -162,6 +178,29 @@ func (c reuseCache) recordResources(cp string, appResources []mavenResource, rec
 		return errors.New("Maven resource receipts are too large")
 	}
 	return writeCache(c.file+".resources", string(data))
+}
+
+// A byte match from two distinct sources cannot prove which one Maven copied.
+func uniqueResourceProducers(records []resourceRecord) []resourceRecord {
+	producers := make(map[string]string, len(records))
+	for _, record := range records {
+		target := outputKey(filepath.Clean(record.Relative))
+		source := outputKey(filepath.Clean(record.Source))
+		if previous, found := producers[target]; !found {
+			producers[target] = source
+		} else if previous != source {
+			producers[target] = ""
+		}
+	}
+	var unique []resourceRecord
+	for _, record := range records {
+		target := outputKey(filepath.Clean(record.Relative))
+		if producers[target] != "" {
+			unique = append(unique, record)
+			delete(producers, target)
+		}
+	}
+	return unique
 }
 
 func (c reuseCache) copiedResources(output string, resource mavenResource) ([]resourceRecord, error) {

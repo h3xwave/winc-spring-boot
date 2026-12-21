@@ -309,11 +309,11 @@ func TestRemovedCopiedResourceRequiresCurrentOutputClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = fresh.guardRemovedResources(cp, records); err == nil || !strings.Contains(err.Error(), "Maven clean separately") {
+	if err = fresh.guardRemovedResources(cp, records, nil); err == nil || !strings.Contains(err.Error(), "Maven clean separately") {
 		t.Fatalf("deletion provenance was lost with cache-key change: %v", err)
 	}
 	unrelated := strings.Join(filepath.SplitList(cp)[:2], string(os.PathListSeparator))
-	if err := fresh.guardRemovedResources(unrelated, records); err != nil {
+	if err := fresh.guardRemovedResources(unrelated, records, nil); err != nil {
 		t.Fatalf("inactive old output must not block an independent profile: %v", err)
 	}
 	if _, err = os.Stat(filepath.Join(classes, "removed.txt")); err != nil {
@@ -322,7 +322,7 @@ func TestRemovedCopiedResourceRequiresCurrentOutputClear(t *testing.T) {
 	if err = os.RemoveAll(classes); err != nil {
 		t.Fatal(err)
 	}
-	if err = fresh.guardRemovedResources(cp, records); err != nil {
+	if err = fresh.guardRemovedResources(cp, records, nil); err != nil {
 		t.Fatalf("Maven output explicitly cleared: %v", err)
 	}
 }
@@ -350,17 +350,17 @@ func TestResourceReceiptsOnlyForCopiedAgreedContent(t *testing.T) {
 	if err := os.Remove(excluded); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.guardRemovedResources(cp, records); err != nil {
+	if err := c.guardRemovedResources(cp, records, nil); err != nil {
 		t.Fatalf("must not block an excluded resource with no copied artifact: %v", err)
 	}
 	if err := os.Remove(copied); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.guardRemovedResources(cp, records); !errors.Is(err, errRemovedResource) {
+	if err := c.guardRemovedResources(cp, records, nil); !errors.Is(err, errRemovedResource) {
 		t.Fatalf("missing nested copied resource must be detected: %v", err)
 	}
 	putReuseFile(t, filepath.Join(output, "nested", "actual.txt"), "replaced")
-	if err := c.guardRemovedResources(cp, records); err != nil {
+	if err := c.guardRemovedResources(cp, records, nil); err != nil {
 		t.Fatalf("a different artifact must not block the current build: %v", err)
 	}
 }

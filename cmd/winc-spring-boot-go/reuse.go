@@ -423,7 +423,7 @@ func (c reuseCache) load(a app) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := c.guardRemovedResources(cp, records); err != nil {
+	if err := c.guardRemovedResources(cp, records, nil); err != nil {
 		return "", err
 	}
 	c.before = nil

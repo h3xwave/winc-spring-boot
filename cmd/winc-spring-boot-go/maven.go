@@ -308,7 +308,7 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if mode == "reuse" {
 		if cacheErr == nil {
 			if cp, err := cache.load(app); errors.Is(err, errRemovedResource) {
-				return err
+				return fmt.Errorf("%w (or use normal Run to re-evaluate current Maven resources)", err)
 			} else if err == nil {
 				if err := validateMainSource(module, app); err != nil {
 					return err
@@ -359,16 +359,13 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if cache.file != "" {
 		records, err := cache.readResources()
 		if err == nil {
-			err = cache.guardRemovedResources(cp, records)
+			err = cache.recordResources(cp, model.Resources, records)
 		}
 		if errors.Is(err, errRemovedResource) {
 			return err
 		}
 		if cacheErr == nil {
 			cacheErr = err
-		}
-		if cacheErr == nil {
-			cacheErr = cache.recordResources(cp, model.Resources, records)
 		}
 		if cacheErr == nil {
 			cacheErr = cache.save(t, app, cp)
