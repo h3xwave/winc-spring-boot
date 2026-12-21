@@ -264,7 +264,7 @@ func optionWords(s string) ([]string, error) {
 	return words, nil
 }
 
-func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer) error {
+func launch(ctx context.Context, root string, app app, mode string, stdout, stderr io.Writer) error {
 	module := filepath.Join(root, app.Module)
 	if st, err := os.Stat(filepath.Join(module, "pom.xml")); err != nil || !st.Mode().IsRegular() {
 		return fmt.Errorf("application %q module has no pom.xml: %s", app.ID, module)
@@ -293,6 +293,19 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 	}
 	defer os.RemoveAll(temp)
 
+	cache, cacheErr := m.reuseCache(app)
+	if mode == "reuse" {
+		if cacheErr == nil {
+			if cp, err := cache.load(app); err == nil {
+				if err := validateMainSource(module, app); err != nil {
+					return err
+				}
+				return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
+			}
+		}
+		return errors.New("no valid cached Maven build; use run to rebuild before reuse")
+	}
+
 	// Maven's reactor resolves the workspace dependencies when compile and the
 	// classpath goal run together. Separate per-run files avoid reusing old JAR
 	// lists or mixing exports from simultaneous calls.
@@ -307,16 +320,6 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 		profile = append(profile, "-P", strings.Join(app.MavenProfiles, ","))
 	}
 	build = append(build, profile...)
-	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
-		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
-	if err := m.command(ctx, build...); err != nil {
-		return fmt.Errorf("Maven compile/classpath export failed: %w", err)
-	}
-	runtimeCP, err := os.ReadFile(filepath.Join(module, "target", export))
-	if err != nil {
-		return fmt.Errorf("Maven did not export the selected module's classpath: %w", err)
-	}
-
 	// The effective model can contain secrets. Only export the selected module,
 	// to the private launch directory, and remove it before starting Java.
 	outputFile := filepath.Join(temp, "project.xml")
@@ -332,7 +335,23 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 	if err := os.Remove(outputFile); err != nil {
 		return fmt.Errorf("remove Maven project export: %w", err)
 	}
-	classes, deps, err := mavenClasspath(b, runtimeCP)
+	var model effectiveProject
+	if err := xml.Unmarshal(b, &model); err != nil {
+		return fmt.Errorf("parse Maven project: %w", err)
+	}
+	if cacheErr == nil {
+		cacheErr = cache.beforeCompile(app, append(model.Resources, model.Source)...)
+	}
+	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
+		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
+	if err := m.command(ctx, build...); err != nil {
+		return fmt.Errorf("Maven compile/classpath export failed: %w", err)
+	}
+	runtimeCP, err := os.ReadFile(filepath.Join(module, "target", export))
+	if err != nil {
+		return fmt.Errorf("Maven did not export the selected module's classpath: %w", err)
+	}
+	classes, deps, err := model.classpath(runtimeCP)
 	if err != nil {
 		return err
 	}
@@ -349,8 +368,16 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 	if deps != "" {
 		cp += string(os.PathListSeparator) + deps
 	}
-	// Do not require every dependency classes directory to exist. Maven can
-	// legitimately export an empty reactor module with no compiled output.
+	if cacheErr == nil {
+		cacheErr = cache.save(m, app, cp)
+	}
+	if cacheErr != nil {
+		fmt.Fprintf(stderr, "[Spring Boot] Fast restart unavailable: %v\n", cacheErr)
+	}
+	return runJava(ctx, t, app, runDir, temp, cp, stdout, stderr)
+}
+
+func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, stdout, stderr io.Writer) error {
 	argv := append([]string{}, app.JVMArgs...)
 	if runtime.GOOS == "windows" {
 		argfile := filepath.Join(temp, "java-classpath.args")
@@ -378,17 +405,17 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 	return nil
 }
 
-func mavenClasspath(model, runtimeCP []byte) (string, string, error) {
-	var project struct {
-		Classes string `xml:"build>outputDirectory"`
-		Deps    []struct {
-			Scope string `xml:"scope"`
-			Path  string `xml:"systemPath"`
-		} `xml:"dependencies>dependency"`
-	}
-	if err := xml.Unmarshal(model, &project); err != nil {
-		return "", "", fmt.Errorf("parse Maven project: %w", err)
-	}
+type effectiveProject struct {
+	Classes   string   `xml:"build>outputDirectory"`
+	Source    string   `xml:"build>sourceDirectory"`
+	Resources []string `xml:"build>resources>resource>directory"`
+	Deps      []struct {
+		Scope string `xml:"scope"`
+		Path  string `xml:"systemPath"`
+	} `xml:"dependencies>dependency"`
+}
+
+func (project effectiveProject) classpath(runtimeCP []byte) (string, string, error) {
 	var entries []string
 	if cp := strings.TrimRight(string(runtimeCP), "\r\n"); cp != "" {
 		entries = append(entries, cp)
