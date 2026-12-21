@@ -1,0 +1,58 @@
+"""python tests/gradle.py with JDK + Gradle on PATH. Set SH to Git sh for both launchers on Windows."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
+
+
+class GradleTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix='winc gradle ')
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / 'settings.gradle').write_text("rootProject.name = 'fixture'\n")
+        (self.root / 'build.gradle').write_text("""
+plugins { id 'java' }
+tasks.register('bootRun', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass.set('Demo')
+    doFirst { assert workingDir.isDirectory() : workingDir }
+}
+""")
+        src = self.root / 'src/main/java'
+        src.mkdir(parents=True)
+        (src / 'Demo.java').write_text('''public class Demo {
+    public static void main(String[] args) {
+        System.out.println("Demo: " + System.getProperty("message") + " in " + new java.io.File(".").getAbsoluteFile().getParentFile().getName());
+    }
+}''')
+
+    def launch(self, expected, action='run', **inputs):
+        env = {k: v for k, v in os.environ.items() if not k.startswith('SB_')}
+        env.update(SB_APP='gradle|.|Demo', LOCALAPPDATA=str(self.root), XDG_STATE_HOME=str(self.root))
+        env.update(inputs)
+        root = self.root.as_posix()
+        commands = []
+        if os.name == 'nt':
+            commands.append(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(SCRIPTS / 'spring-boot.ps1'),
+                             '-Action', action, '-ProjectRoot', root])
+        if os.name != 'nt' or os.getenv('SH'):
+            commands.append([os.getenv('SH', 'sh'), (SCRIPTS / 'spring-boot.sh').as_posix(), action, root])
+        for cmd in commands:
+            with self.subTest(launcher=cmd[0]):
+                result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        encoding='utf-8', errors='replace', timeout=120)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertIn(expected, result.stdout)
+
+    def test_literal_inputs(self):
+        (self.root / "John's folder").mkdir()
+        self.launch(r"Demo: it's a\path $value in John's folder", SB_WORK_DIR="John's folder",
+                    SB_JVM_ARGS=r'''-Dmessage="it's a\path $value"''')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,16 @@
+import groovy.json.JsonSlurper
+import org.apache.tools.ant.types.Commandline
+
+// PowerShell already tokenized the arguments. Ant splits quoted POSIX input without evaluating it.
+def json = System.getenv('SB_GRADLE_JVM_JSON')
+def jvm = json ? new JsonSlurper().parseText(json) : Commandline.translateCommandline(System.getenv('SB_GRADLE_JVM_TEXT') ?: '').toList()
+def cwd = System.getenv('SB_GRADLE_WORK_DIR')
+
+gradle.projectsEvaluated { build ->
+    build.rootProject.allprojects { p ->
+        p.tasks.matching { it.name == 'bootRun' }.configureEach { task ->
+            if (jvm) task.jvmArgs(jvm)
+            if (cwd) task.workingDir(cwd)
+        }
+    }
+}

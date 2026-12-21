@@ -787,12 +787,6 @@ function ConvertTo-JavaArgString {
     return '"' + $escaped + '"'
 }
 
-function ConvertTo-GroovyString {
-    param([string]$Value)
-    $escaped = $Value.Replace('\', '\\').Replace("'", "\'")
-    return "'" + $escaped + "'"
-}
-
 function Format-CommandPreview {
     param([string]$Exe, [string[]]$ArgsList)
     $parts = @($Exe)
@@ -1218,25 +1212,7 @@ if ($Target.BuildTool -eq 'maven') {
         $gradleArgs += ('--args=' + ($AppArgsList -join ' '))
     }
 
-    $initScript = $null
-    if ($allJvm.Count -gt 0 -or $WorkDirText) {
-        $lines = @('allprojects {', "    tasks.matching { it.name == 'bootRun' }.configureEach {")
-        if ($allJvm.Count -gt 0) {
-            $groovyArgs = ($allJvm | ForEach-Object { ConvertTo-GroovyString $_ }) -join ', '
-            $lines += "        jvmArgs($groovyArgs)"
-        }
-        if ($WorkDirText) {
-            $groovyWd = ConvertTo-GroovyString $RunWorkDir
-            $lines += "        workingDir = file($groovyWd)"
-        }
-        $lines += @('    }', '}')
-        $initContent = ($lines -join "`n") + "`n"
-        if (-not $DryRun) {
-            $initScript = Join-Path ([IO.Path]::GetTempPath()) "winc-spring-boot-$PID.init.gradle"
-            [IO.File]::WriteAllText($initScript, $initContent, $Utf8NoBom)
-            $gradleArgs += @('--init-script', $initScript)
-        }
-    }
+    $gradleArgs += @('--init-script', (Join-Path $PSScriptRoot 'boot-run.init.gradle'))
 
     if ($DryRun) {
         Write-Output "[DryRun] MODE: gradle-bootRun"
@@ -1249,8 +1225,12 @@ if ($Target.BuildTool -eq 'maven') {
     }
 
     $prevProfile = $env:SPRING_PROFILES_ACTIVE
+    $prevJvmJson = $env:SB_GRADLE_JVM_JSON
+    $prevWorkDir = $env:SB_GRADLE_WORK_DIR
     Push-Location -LiteralPath $RootNorm
     try {
+        $env:SB_GRADLE_JVM_JSON = ConvertTo-Json -InputObject $allJvm -Compress
+        $env:SB_GRADLE_WORK_DIR = if ($WorkDirText) { $RunWorkDir } else { $null }
         if ($Profiles) {
             $env:SPRING_PROFILES_ACTIVE = $Profiles
         }
@@ -1261,9 +1241,8 @@ if ($Target.BuildTool -eq 'maven') {
         exit $LASTEXITCODE
     } finally {
         Pop-Location
-        if ($initScript -and (Test-Path -LiteralPath $initScript -PathType Leaf)) {
-            Remove-Item -LiteralPath $initScript -Force -ErrorAction SilentlyContinue
-        }
+        $env:SB_GRADLE_JVM_JSON = $prevJvmJson
+        $env:SB_GRADLE_WORK_DIR = $prevWorkDir
         if ($Profiles) {
             if ($null -eq $prevProfile) {
                 Remove-Item Env:\SPRING_PROFILES_ACTIVE -ErrorAction SilentlyContinue

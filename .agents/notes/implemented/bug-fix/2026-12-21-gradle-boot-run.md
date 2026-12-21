@@ -1,0 +1,19 @@
+# Agent Note: Gradle 启动参数与脚本分离
+
+Status: implemented
+
+## Problem
+
+工作目录中的单引号会截断生成的 Groovy 字符串。POSIX 先按空白拆分 JVM 参数，还会拆掉引号内的空格。
+
+## Decision
+
+两端都加载随插件分发的 `boot-run.init.gradle`。工作目录和 JDWP/JVM 参数只通过环境传递。PowerShell 将已分词的数组编码为 JSON；POSIX 保留引号，复用 Gradle 随附的 Ant 分词器，不执行表达式。Git Bash 的目录先转换为 Windows JVM 可读路径。
+
+## Alternatives considered
+
+补转义改动少，却要求两端同时维护 Groovy 字面量规则。统一用 JSON 便于校验，但在 POSIX 启动 Gradle 时还要引入额外的编码器。
+
+## Consequences
+
+无需创建临时脚本；打包必须包含固定脚本。Ant 支持单双引号分组，不是完整的 shell 语法。`python tests/gradle.py` 用 Gradle 自带的 JavaExec 模拟 bootRun，检查空格、引号、反斜杠与美元符号的实际传递。

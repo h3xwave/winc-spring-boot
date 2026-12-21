@@ -550,6 +550,7 @@ if [ "$BUILD_TOOL" = "maven" ]; then
   exec "$JAVA" "$@"
 else
   GRADLE=$(resolve_gradle)
+  INIT_SCRIPT=$(cd "$(dirname "$0")" && pwd -P)/boot-run.init.gradle
   cd "$PROJECT_ROOT"
   if [ "$MODULE_REL" = "." ]; then
     TASK="bootRun"
@@ -557,37 +558,13 @@ else
     TASK=":$(printf '%s' "$MODULE_REL" | tr '/' ':'):bootRun"
   fi
   [ -n "$PROFILES" ] && export SPRING_PROFILES_ACTIVE="$PROFILES"
-  set -- "$TASK"
+  set -- "$TASK" --init-script "$INIT_SCRIPT"
   [ -n "$APP_ARGS" ] && set -- "$@" "--args=$APP_ARGS"
-  if [ "$IS_DEBUG" = "1" ] || [ -n "$JVM_ARGS" ] || [ -n "$WORK_DIR_CFG" ]; then
-    INIT_SCRIPT=$(mktemp "${TMPDIR:-/tmp}/winc-sb-XXXXXX.gradle")
-    trap 'rm -f "$INIT_SCRIPT"' EXIT INT TERM
-    {
-      printf "allprojects { tasks.matching { it.name == 'bootRun' }.configureEach {\n"
-      if [ "$IS_DEBUG" = "1" ] || [ -n "$JVM_ARGS" ]; then
-        printf "  jvmArgs("
-        FIRST=1
-        if [ "$IS_DEBUG" = "1" ]; then
-          printf "'%s'" "$JDWP_ARG"
-          FIRST=0
-        fi
-        if [ -n "$JVM_ARGS" ]; then
-          set -f
-          for a in $JVM_ARGS; do
-            [ "$FIRST" = "0" ] && printf ', '
-            printf "'%s'" "$a"
-            FIRST=0
-          done
-          set +f
-        fi
-        printf ")\n"
-      fi
-      if [ -n "$WORK_DIR_CFG" ]; then
-        printf "  workingDir = file('%s')\n" "$RUN_WORK_DIR"
-      fi
-      printf "} }\n"
-    } > "$INIT_SCRIPT"
-    set -- "$@" --init-script "$INIT_SCRIPT"
+  unset SB_GRADLE_JVM_JSON
+  [ "$IS_DEBUG" = "1" ] && JVM_ARGS="$JDWP_ARG $JVM_ARGS"
+  if [ -n "$WORK_DIR_CFG" ] && command -v cygpath >/dev/null 2>&1; then
+    RUN_WORK_DIR=$(cygpath -m "$RUN_WORK_DIR")
   fi
+  export SB_GRADLE_JVM_TEXT="$JVM_ARGS" SB_GRADLE_WORK_DIR="${WORK_DIR_CFG:+$RUN_WORK_DIR}"
   "$GRADLE" "$@"
 fi
