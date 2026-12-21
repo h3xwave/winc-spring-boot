@@ -48,4 +48,6 @@ Use `"module": "."` for an application in the root module. Paths in the example 
 
 Click **Spring Boot (Go): Run** for the active file's configured module or configured default. Use **Choose application** if there is no unambiguous target. Choices come from the configuration file, not a source scan.
 
-Each launch uses the installed Maven 3.x Java bootstrap to compile the reactor, export the runtime classpath and query the output directory before launching Java directly. The runtime classpath includes standard compile/runtime dependencies, not `system`, `provided` or test dependencies.
+Maven compiles the reactor and exports the runtime classpath. Only `system` dependencies in the launch module's effective POM (including inherited dependencies and active profiles) are added. A local JDBC driver declared only by a sibling module is not transitive: declare it in the launch module or its parent. `provided` and test dependencies stay out.
+
+The launcher checks the selected source and the existence of its compiled class. Existence alone does not guarantee that Maven recompiled it in this run. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -233,22 +234,30 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 	if err := m.command(ctx, build...); err != nil {
 		return fmt.Errorf("Maven compile/classpath export failed: %w", err)
 	}
-	deps, err := os.ReadFile(filepath.Join(module, "target", export))
+	runtimeCP, err := os.ReadFile(filepath.Join(module, "target", export))
 	if err != nil {
 		return fmt.Errorf("Maven did not export the selected module's classpath: %w", err)
 	}
 
-	outputFile := filepath.Join(temp, "output-directory.txt")
-	evaluate := append([]string{"-f", filepath.Join(module, "pom.xml")}, profile...)
-	evaluate = append(evaluate, outputGoal, "-Dexpression=project.build.outputDirectory", "-Doutput="+outputFile)
+	// The effective model can contain secrets. Only export the selected module,
+	// to the private launch directory, and remove it before starting Java.
+	outputFile := filepath.Join(temp, "project.xml")
+	evaluate := append([]string{"-N", "-f", filepath.Join(module, "pom.xml")}, profile...)
+	evaluate = append(evaluate, outputGoal, "-Dexpression=project", "-Doutput="+outputFile)
 	if err := m.command(ctx, evaluate...); err != nil {
-		return fmt.Errorf("Maven output-directory lookup failed: %w", err)
+		return fmt.Errorf("Maven project lookup failed: %w", err)
 	}
 	b, err := os.ReadFile(outputFile)
 	if err != nil {
-		return fmt.Errorf("read Maven output directory: %w", err)
+		return fmt.Errorf("read Maven project: %w", err)
 	}
-	classes := strings.TrimRight(string(b), "\r\n")
+	if err := os.Remove(outputFile); err != nil {
+		return fmt.Errorf("remove Maven project export: %w", err)
+	}
+	classes, deps, err := mavenClasspath(b, runtimeCP)
+	if err != nil {
+		return err
+	}
 	if !filepath.IsAbs(classes) {
 		return fmt.Errorf("Maven did not return an absolute output directory: %q", classes)
 	}
@@ -259,8 +268,8 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 		return err
 	}
 	cp := classes
-	if entries := strings.TrimRight(string(deps), "\r\n"); entries != "" {
-		cp += string(os.PathListSeparator) + entries
+	if deps != "" {
+		cp += string(os.PathListSeparator) + deps
 	}
 	// Do not require every dependency classes directory to exist. Maven can
 	// legitimately export an empty reactor module with no compiled output.
@@ -289,6 +298,32 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 		return fmt.Errorf("Java application exited: %w", err)
 	}
 	return nil
+}
+
+func mavenClasspath(model, runtimeCP []byte) (string, string, error) {
+	var project struct {
+		Classes string `xml:"build>outputDirectory"`
+		Deps    []struct {
+			Scope string `xml:"scope"`
+			Path  string `xml:"systemPath"`
+		} `xml:"dependencies>dependency"`
+	}
+	if err := xml.Unmarshal(model, &project); err != nil {
+		return "", "", fmt.Errorf("parse Maven project: %w", err)
+	}
+	var entries []string
+	if cp := strings.TrimRight(string(runtimeCP), "\r\n"); cp != "" {
+		entries = append(entries, cp)
+	}
+	for _, dep := range project.Deps {
+		if dep.Scope == "system" {
+			if !filepath.IsAbs(dep.Path) {
+				return "", "", fmt.Errorf("Maven did not return an absolute systemPath: %q", dep.Path)
+			}
+			entries = append(entries, dep.Path)
+		}
+	}
+	return project.Classes, strings.Join(entries, string(os.PathListSeparator)), nil
 }
 
 func cleanReactorExports(root, name string) {
