@@ -19,24 +19,12 @@ var (
 	fileName     = regexp.MustCompile(`@file:\s*(?:kotlin\.jvm\.)?JvmName\s*\(\s*"(` + identifier + `)"\s*\)`)
 	ignored      = regexp.MustCompile(`(?s)(` + fileName.String() + `)|/\*.*?\*/|//[^\r\n]*|""".*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
 	entryPattern = regexp.MustCompile(`\b(?:class|interface|enum|record|object)\s+(` + identifier + `)|` +
-		`\bstatic\s+(?:(?:public|final|synchronized|strictfp)\s+)*void\s+main\s*\(|` +
+		`\bstatic\b[^;{}]*?\bvoid\s+main\s*\(|` +
 		`@(?:kotlin\.jvm\.)?JvmStatic\b|\bcompanion\s+object\b|\bfun\s+main\s*\(|[{}]`)
 )
 
 func isSource(path string) bool {
 	return filepath.Ext(path) == ".java" || filepath.Ext(path) == ".kt"
-}
-
-func (a app) sourcePaths() []string {
-	if a.MainSource != "" {
-		return []string{a.MainSource}
-	}
-	name := strings.ReplaceAll(a.MainClass, ".", "/")
-	paths := []string{filepath.FromSlash("src/main/java/" + name + ".java"), filepath.FromSlash("src/main/kotlin/" + name + ".kt")}
-	if stem, ok := strings.CutSuffix(name, "Kt"); ok {
-		paths = append(paths, filepath.FromSlash("src/main/kotlin/"+stem+".kt"))
-	}
-	return paths
 }
 
 func readSource(path string) (string, error) {
@@ -116,9 +104,35 @@ func validateMainSource(module string, app app) error {
 			return nil
 		}
 	}
+	// @file:JvmName can give a facade a name unrelated to its filename. Search
+	// just the two package directories, never an entire project or custom path.
+	if app.MainSource == "" {
+		pkg := filepath.Dir(strings.ReplaceAll(app.MainClass, ".", "/"))
+		for _, root := range kotlinRoots {
+			dir := filepath.Join(module, root, pkg)
+			entries, err := os.ReadDir(dir)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			for _, entry := range entries {
+				if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".kt" {
+					continue
+				}
+				path := filepath.Join(dir, entry.Name())
+				code, err := readSource(path)
+				if err != nil {
+					return err
+				}
+				if fileName.MatchString(code) && slices.Contains(mainClasses(path, code), app.MainClass) {
+					return nil
+				}
+			}
+		}
+	}
 	return fmt.Errorf("no matching main source for %s in %s; check mainClass or set mainSource", app.MainClass, module)
 }
 
+// Check presence, not freshness: Maven may legitimately reuse existing bytecode.
 func validateMainOutput(classes string, app app) error {
 	path := filepath.Join(classes, strings.ReplaceAll(app.MainClass, ".", "/")+".class")
 	st, err := os.Stat(path)

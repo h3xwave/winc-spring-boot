@@ -13,7 +13,7 @@ import (
 )
 
 func TestProjectWrapper(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "project with spaces")
+	root := filepath.Join(t.TempDir(), "O'Neil project with spaces")
 	java, wrapper := "java", "mvnw"
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 19\n"
 	if runtime.GOOS == "windows" {
@@ -44,7 +44,7 @@ func TestProjectWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"-pl", "./module one", "-P", "dev,local", "-Doutput=" + filepath.Join(root, "output file"), "-Dkey=value"}
+	args := []string{"-pl", "./O'Neil module", "-P", "dev,local", "-Doutput=" + filepath.Join(root, "O'Neil output file"), "-Dkey=value"}
 	err = m.command(context.Background(), args...)
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 19 {
@@ -57,12 +57,37 @@ func TestProjectWrapper(t *testing.T) {
 		if err := m.command(context.Background(), strings.Repeat("x", 8192)); err == nil || !strings.Contains(err.Error(), "limit") {
 			t.Errorf("oversized argument: %v", err)
 		}
-		for _, c := range "\x00\r\n\"'&|<>^%!()" {
+		for _, c := range "\x00\r\n\"&|<>^%!()" {
 			out.Reset()
 			err := m.command(context.Background(), "-P", "prod"+string(c)+"dev")
 			if err == nil || !strings.Contains(err.Error(), "unsupported mvnw.cmd") || out.Len() != 0 {
 				t.Errorf("unsafe argument with %q: %v, output %q", c, err, out.String())
 			}
+		}
+		// Official only-script 3.3.4 inserts the path into single-quoted PowerShell code.
+		if err := os.WriteFile(path, []byte(`@powershell -noprofile "& {$scriptDir='%~dp0';}"`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.command(context.Background(), args...); err == nil || !strings.Contains(err.Error(), "PowerShell") {
+			t.Errorf("expected an explanation of the Wrapper root restriction: %v", err)
+		}
+	}
+}
+
+func TestWindowsCommandProcessor(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	for _, tc := range []struct{ comspec, systemRoot, want string }{
+		{`C:\Windows\System32\cmd.exe`, "", `C:\Windows\System32\cmd.exe`},
+		{`cmd.exe`, `C:\Windows`, `C:\Windows\System32\cmd.exe`},
+		{`C:\tool\custom.exe`, `C:\Windows`, `C:\Windows\System32\cmd.exe`},
+		{"", "", ""},
+	} {
+		t.Setenv("ComSpec", tc.comspec)
+		t.Setenv("SystemRoot", tc.systemRoot)
+		if got := commandProcessor(); got != tc.want {
+			t.Errorf("ComSpec %q, SystemRoot %q: got %q, want %q", tc.comspec, tc.systemRoot, got, tc.want)
 		}
 	}
 }
