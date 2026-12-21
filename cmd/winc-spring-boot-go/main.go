@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), launcherSignals...)
 	defer stop()
 	if err := runCLI(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "winc-spring-boot-go:", err)
@@ -34,6 +34,10 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	request, err := parseInvocation(args)
 	if err != nil {
 		return err
+	}
+	if request.mode == "stop" {
+		// Stopping must work even when the build or the configuration is broken.
+		return stopSession(ctx, request.root, request.appID, stdout)
 	}
 	p, err := readProject(request.root)
 	if err != nil {
@@ -57,23 +61,30 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		}
 		fmt.Fprintf(stdout, "[Spring Boot] JDWP localhost:%d (suspend=%t)\n", request.port, request.suspend)
 	}
+	start := launch
 	if p.Gradle {
-		return gradleLaunch(ctx, p.Root, app, request.mode, stdout, stderr)
+		start = gradleLaunch
 	}
-	return launch(ctx, p.Root, app, request.mode, stdout, stderr)
+	if !request.managed {
+		return start(ctx, p.Root, app, request.mode, stdout, stderr)
+	}
+	return runSession(ctx, p.Root, app.ID, stdout, func(ctx context.Context) error {
+		return start(ctx, p.Root, app, request.mode, stdout, stderr)
+	})
 }
 
 type invocation struct {
 	mode, root, activeFile, appID string
 	port                          int
 	suspend                       bool
+	managed                       bool
 }
 
 // parseInvocation is the boundary between a Winc manifest action and the
 // launcher. It does not read a project or start a process.
 func parseInvocation(args []string) (invocation, error) {
 	var request invocation
-	modes := []string{"discover", "run", "reuse", "debug", "compile-reload"}
+	modes := []string{"discover", "run", "reuse", "debug", "stop", "compile-reload"}
 	if len(args) == 0 || !slices.Contains(modes, args[0]) {
 		return request, fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
 	}
@@ -85,8 +96,13 @@ func parseInvocation(args []string) (invocation, error) {
 		flags.IntVar(&request.port, "port", 5005, "local JDWP port")
 		flags.BoolVar(&request.suspend, "suspend", false, "wait for a debugger before main")
 	}
-	if request.mode != "discover" {
+	if request.mode == "run" || request.mode == "debug" {
+		flags.BoolVar(&request.managed, "managed", false, "restart this application's Winc session if already running")
+	}
+	if request.mode != "discover" && request.mode != "stop" {
 		flags.StringVar(&request.activeFile, "file", "", "active source file")
+	}
+	if request.mode != "discover" {
 		flags.StringVar(&request.appID, "app", "", "explicit application id")
 	}
 	if err := flags.Parse(args[1:]); err != nil {

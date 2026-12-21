@@ -136,6 +136,10 @@ func TestWincManifestCLIContract(t *testing.T) {
 			checkProjectFiles(t, command)
 			mode, selected := strings.CutSuffix(command.ID, "-selected")
 			want := invocation{mode: mode, root: root, activeFile: file}
+			want.managed = mode == "run" || mode == "debug"
+			if mode == "stop" {
+				want.activeFile = ""
+			}
 			if selected {
 				want.activeFile, want.appID = "", appID
 			}
@@ -147,7 +151,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 		})
 	}
-	for _, mode := range []string{"run", "debug", "compile-reload"} {
+	for _, mode := range []string{"run", "debug", "stop", "compile-reload"} {
 		if !commands[mode] || !commands[mode+"-selected"] {
 			t.Errorf("incomplete Winc commands for %q", mode)
 		}
@@ -160,7 +164,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 	for _, button := range manifest.Contributes.Buttons {
 		toolbar = append(toolbar, button.Command)
 	}
-	if !slices.Equal(toolbar, []string{manifest.ID + ".run", manifest.ID + ".debug", "dialog:" + manifest.ID + ".choose"}) {
+	if !slices.Equal(toolbar, []string{manifest.ID + ".run", manifest.ID + ".debug", "dialog:" + manifest.ID + ".choose", manifest.ID + ".stop"}) {
 		t.Fatalf("unexpected toolbar: %v", toolbar)
 	}
 	dialogs := make(map[string]bool)

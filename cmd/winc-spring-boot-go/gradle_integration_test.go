@@ -6,12 +6,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Exercise the JavaExec contract of bootRun with real Gradle and no plugin downloads.
@@ -68,10 +72,16 @@ project(':binary') {
 	write("lib/src/main/java/Lib.java", "class Lib {}")
 	const source = `package demo;
 public class App {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         System.out.println("APP=OLD|" + new java.io.File(System.getProperty("user.dir")).getName()
             + "|" + System.getenv("SPRING_PROFILES_ACTIVE") + "|" + System.getProperty("marker")
             + "|" + String.join("|", args));
+        if (System.getProperty("probe.port") != null) {
+            try (var socket = new java.net.Socket("127.0.0.1", Integer.getInteger("probe.port"))) {
+                socket.setSoTimeout(30000);
+                socket.getInputStream().read();
+            }
+        }
     }
 }`
 	const child = "apps/my app/src/main/java/demo/App.java"
@@ -146,4 +156,41 @@ public class App {
 	a.Module, a.JVMArgs = "binary", nil
 	launch("run", false, ":binary:bootRun", "APP=ROOT|project cwd|")
 	launch("reuse", false, ":binary:bootRun", "APP=ROOT|project cwd|")
+
+	// The application, not the wrapper, holds this socket. Its closure proves
+	// that stopping the Gradle client also stopped the actual running JVM.
+	sessionCache(t)
+	probe, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	a.JVMArgs = []string{fmt.Sprintf("-Dprobe.port=%d", probe.Addr().(*net.TCPAddr).Port)}
+	config, err = json.Marshal(project{Version: 1, Apps: []app{a}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(configFile, string(config))
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runCLI(ctx, []string{"run", "--managed", "--root", root, "--app", a.ID}, os.Stdout, os.Stderr)
+		probe.Close()
+	}()
+	conn, err := probe.Accept()
+	if err != nil {
+		t.Fatalf("managed JVM failed to start: %v (%v)", err, <-done)
+	}
+	defer conn.Close()
+	if err := runCLI(ctx, []string{"stop", "--root", root}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := conn.Read(make([]byte, 1)); err == nil || os.IsTimeout(err) {
+		t.Fatalf("managed JavaExec process survived stop: %v", err)
+	}
 }
