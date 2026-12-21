@@ -40,30 +40,34 @@ load_saved_app() {
   SAVED_WORK_DIR=""
   [ -f "$STORE_FILE" ] || return 0
   _found=0
-  while IFS="$TAB" read -r root key profiles build_profiles jvm_args app_args work_dir; do
-    if [ "$root" = "$PROJECT_ROOT" ] && [ "$key" = "$_target_key" ]; then
-      SAVED_PROFILES="$profiles"
-      SAVED_BUILD_PROFILES="$build_profiles"
-      SAVED_JVM_ARGS="$jvm_args"
-      SAVED_APP_ARGS="$app_args"
-      SAVED_WORK_DIR="$work_dir"
-      _found=1
-    fi
+  while IFS= read -r _row; do
+    case "$_row" in
+      "$PROJECT_ROOT$TAB$_target_key$TAB"*) _found=1 ;;
+      "$PROJECT_ROOT${TAB}_default$TAB"*) [ "$_found" = 0 ] || continue ;;
+      *) continue ;;
+    esac
+    # IFS whitespace collapses adjacent tabs. Consume one delimiter per field instead.
+    set --
+    while [ "${_row#*"$TAB"}" != "$_row" ]; do
+      set -- "$@" "${_row%%"$TAB"*}"
+      _row=${_row#*"$TAB"}
+    done
+    [ "$#" -eq 6 ] || fail 'Invalid Spring Boot configuration row.' 2
+    SAVED_PROFILES=$3
+    SAVED_BUILD_PROFILES=$4
+    SAVED_JVM_ARGS=$5
+    SAVED_APP_ARGS=$6
+    SAVED_WORK_DIR=$_row
   done < "$STORE_FILE"
-  if [ "$_found" = "0" ] && [ "$_target_key" != "_default" ]; then
-    while IFS="$TAB" read -r root key profiles build_profiles jvm_args app_args work_dir; do
-      if [ "$root" = "$PROJECT_ROOT" ] && [ "$key" = "_default" ]; then
-        SAVED_PROFILES="$profiles"
-        SAVED_BUILD_PROFILES="$build_profiles"
-        SAVED_JVM_ARGS="$jvm_args"
-        SAVED_APP_ARGS="$app_args"
-        SAVED_WORK_DIR="$work_dir"
-      fi
-    done < "$STORE_FILE"
-  fi
 }
 
 save_cfg() {
+  for _field in "$PROJECT_ROOT" "$@"; do
+    case "$_field" in
+      *"$TAB"*|*'
+'*) fail 'Cannot save tabs or newlines in Spring Boot configuration.' 2 ;;
+    esac
+  done
   _app="${1:-}"
   _profiles="${2:-}"
   _build_profiles="${3:-}"
