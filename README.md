@@ -1,4 +1,4 @@
-# Spring Boot (Go) 0.0.2
+# Spring Boot (Go) 0.1.0
 
 [简体中文](README.zh-CN.md)
 
@@ -8,8 +8,13 @@ Winc plugin `h3xwave.spring-boot-go` runs Maven Spring Boot applications configu
 
 1. Install Winc 0.3.978 or newer on Windows or Linux. Install JDK 17 or newer and a Maven 3.x distribution. Put Java and Maven on `PATH`, or point `JAVA_HOME` and `MAVEN_HOME` to their installations (for Maven, the directory containing `bin` and `boot`).
 2. Extract the **Go launcher** Actions artifact for your system, or build from the repository root with Go 1.23+ using `go build -o ./dist/ ./cmd/winc-spring-boot-go`.
-3. Add the absolute `dist` directory to `PATH` before opening Winc. On Linux, grant `dist/winc-spring-boot-go` execute permission if needed. Verify that `winc-spring-boot-go --version` reports `0.0.2`. The binary does not require Go at runtime.
+3. Add the absolute `dist` directory to `PATH` before opening Winc. On Linux, grant `dist/winc-spring-boot-go` execute permission if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
 4. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: Maven can execute project code.
+
+## Upgrading
+
+- From the Go preview: remove the development plugin pointing at `plugins/spring-boot-go/`, load the repository root, replace the launcher on `PATH` and restart Winc. Keep your existing version 1 project JSON.
+- The [original script plugin](https://github.com/h3xwave/winc-spring-boot/archive/refs/tags/v0.0.1.zip) has a different ID (`h3xwave.spring-boot`). To use it, extract the archive and load the folder containing its manifest. To switch to Go, disable that plugin and copy your main class, profiles, working directory and individual arguments into the example below. Settings and shortcuts are not imported.
 
 ## Configure an application
 

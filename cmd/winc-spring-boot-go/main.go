@@ -26,7 +26,7 @@ func main() {
 
 func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 1 && args[0] == "--version" {
-		fmt.Fprintln(stdout, "winc-spring-boot-go 0.0.2")
+		fmt.Fprintln(stdout, "winc-spring-boot-go 0.1.0")
 		return nil
 	}
 	if len(args) == 0 || (args[0] != "run" && args[0] != "discover") {

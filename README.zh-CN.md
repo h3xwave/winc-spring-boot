@@ -1,4 +1,4 @@
-# Spring Boot（Go）0.0.2
+# Spring Boot（Go）0.1.0
 
 [English](README.md)
 
@@ -8,8 +8,13 @@ Winc 插件 `h3xwave.spring-boot-go` 用于启动工作区中配置的 Maven Spr
 
 1. 在 Windows 或 Linux 安装 Winc 0.3.978 或更新版本，并安装 JDK 17 或更新版本和 Maven 3.x。将 Java 和 Maven 放到 `PATH`，或用 `JAVA_HOME` 和 `MAVEN_HOME` 指定安装目录（Maven 目录内应包含 `bin` 和 `boot`）。
 2. 从 GitHub Actions 的 **Go launcher** 下载并解压对应平台的构建产物，或使用 Go 1.23+ 在仓库根目录执行 `go build -o ./dist/ ./cmd/winc-spring-boot-go`。
-3. 打开 Winc 前，将 `dist` 目录的绝对路径加入 `PATH`。Linux 下如有需要，给 `dist/winc-spring-boot-go` 添加执行权限。用 `winc-spring-boot-go --version` 确认版本为 `0.0.2`。运行已构建的启动器不需要安装 Go。
+3. 打开 Winc 前，将 `dist` 目录的绝对路径加入 `PATH`。Linux 下如有需要，给 `dist/winc-spring-boot-go` 添加执行权限。用 `winc-spring-boot-go --version` 确认版本为 `0.1.0`。运行已构建的启动器不需要安装 Go。
 4. 在「设置 → 插件 → 添加插件 → 加载开发插件」中选择包含 `plugin.json` 的根目录，启用插件并批准运行启动器。只在信任的项目中运行，Maven 构建可以执行项目中的代码。
+
+## 升级与回退
+
+- Go 预览版用户：移除指向 `plugins/spring-boot-go/` 的开发插件路径，重新加载仓库根目录，替换 `PATH` 中的启动器并重启 Winc。可保留现有格式号为 `1` 的项目 JSON。
+- [原脚本插件固定下载](https://github.com/h3xwave/winc-spring-boot/archive/refs/tags/v0.0.1.zip)使用不同的 ID（`h3xwave.spring-boot`）。如需回退，请解压后加载含清单的目录。切换到 Go 版时请停用脚本插件，按下面的示例手工填写主类、Profile、工作目录和逐项参数。不会导入原设置和快捷键。
 
 ## 配置应用
 
