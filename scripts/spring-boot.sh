@@ -476,7 +476,8 @@ if [ "$BUILD_TOOL" = "maven" ]; then
   SYS_CP_FILE="$MODULE_DIR/target/winc-spring-boot-sys-cp.txt"
   CLASSES_DIR="$MODULE_DIR/target/classes"
   HAS_SYSTEM_SCOPE=0
-  if find "$PROJECT_ROOT" \( -name .git -o -name target -o -name build -o -name node_modules -o -name .idea -o -name .vscode -o -name .winc -o -name out -o -name dist \) -prune -o -name pom.xml -type f -print | xargs grep -Eq '<scope>[[:space:]]*system[[:space:]]*</scope>' 2>/dev/null; then
+  if find "$PROJECT_ROOT" \( -name .git -o -name target -o -name build -o -name node_modules -o -name .idea -o -name .vscode -o -name .winc -o -name out -o -name dist \) -prune \
+      -o -name pom.xml -type f -exec grep -El '<scope>[[:space:]]*system[[:space:]]*</scope>' {} + | grep . >/dev/null; then
     HAS_SYSTEM_SCOPE=1
   fi
   if [ "$ACTION" != "reuse" ]; then
