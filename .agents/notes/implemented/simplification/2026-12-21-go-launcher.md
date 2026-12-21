@@ -16,4 +16,4 @@ Status: implemented
 
 ## Consequences
 
-用户需要显式配置 Maven 应用，并确保启动器在 `PATH` 上。插件不修改项目以外的配置。集成测试先核对清单与程序的版本，再验证 Maven 构建和实际启动。
+用户需要显式配置 Maven 应用，并确保启动器在 `PATH` 上。插件不修改项目以外的配置。集成测试先核对清单与程序的版本，再验证 Maven 构建和实际启动。构建与下载见[分发约定](../process/2026-12-21-go-distribution.md)。
