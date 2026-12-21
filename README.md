@@ -14,6 +14,13 @@ A universal declarative Winc v1 plugin (`h3xwave.spring-boot`) for discovering a
 - **Fast restart & DevTools reload**: Includes a no-build quick restart command and a background incremental compile command.
 - **Context actions & shortcuts**: Toolbar buttons (`Run`, `Debug`, `Fast Restart`, `Incremental Compile`, `Spring Boot Config`), status bar configuration dialog, right-click actions on `.java`/`.kt` main classes, and `ctrl+alt+r` / `ctrl+alt+d` shortcuts.
 
+## Switching apps
+
+Winc v1 does not refill the form when you switch apps. Run and Debug in the dialog use the selected app’s saved options, falling back to project options if no app configuration exists. Unsaved inputs are ignored.
+
+- To edit, select an app, fill in all Spring profiles, Maven profiles, JVM arguments, program arguments and working directory, then click **Save Form Options**. This sets the default app and clears any fields left blank. Saving without selecting an app sets project fallback options.
+- To review saved values, look up the project path and app in `%LOCALAPPDATA%\winc-plugins\spring-boot-projects.json` on Windows or `${XDG_STATE_HOME:-$HOME/.local/state}/winc-plugins/spring-boot-projects.tsv` on POSIX (project and app, then the five fields in the order above). Do not share sensitive values.
+
 ## Requirements
 
 - Winc `>=0.3.798`

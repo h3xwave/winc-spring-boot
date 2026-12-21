@@ -145,7 +145,7 @@
         "type": "text",
         "default": "",
         "required": false,
-        "remember": true,
+        "remember": false,
         "placeholder": "%input.profiles.placeholder%"
       },
       {
@@ -155,7 +155,7 @@
         "type": "text",
         "default": "",
         "required": false,
-        "remember": true,
+        "remember": false,
         "placeholder": "%input.buildProfiles.placeholder%"
       },
       {
@@ -165,7 +165,7 @@
         "type": "text",
         "default": "",
         "required": false,
-        "remember": true,
+        "remember": false,
         "placeholder": "%input.jvmArgs.placeholder%"
       },
       {
@@ -175,7 +175,7 @@
         "type": "text",
         "default": "",
         "required": false,
-        "remember": true,
+        "remember": false,
         "placeholder": "%input.appArgs.placeholder%"
       },
       {
@@ -185,7 +185,7 @@
         "type": "text",
         "default": "",
         "required": false,
-        "remember": true,
+        "remember": false,
         "placeholder": "%input.workDir.placeholder%"
       }
     ],
@@ -505,11 +505,6 @@
         },
         "env": {
           "SB_APP": "${input:app}",
-          "SB_PROFILES": "${input:profiles}",
-          "SB_BUILD_PROFILES": "${input:buildProfiles}",
-          "SB_JVM_ARGS": "${input:jvmArgs}",
-          "SB_APP_ARGS": "${input:appArgs}",
-          "SB_WORK_DIR": "${input:workDir}",
           "SB_LAUNCH_MODE": "${setting:launchMode}",
           "SB_USE_WRAPPER": "${setting:useWrapper}",
           "SB_MAVEN_CMD": "${setting:mavenCommand}",
@@ -553,11 +548,6 @@
         },
         "env": {
           "SB_APP": "${input:app}",
-          "SB_PROFILES": "${input:profiles}",
-          "SB_BUILD_PROFILES": "${input:buildProfiles}",
-          "SB_JVM_ARGS": "${input:jvmArgs}",
-          "SB_APP_ARGS": "${input:appArgs}",
-          "SB_WORK_DIR": "${input:workDir}",
           "SB_LAUNCH_MODE": "${setting:launchMode}",
           "SB_USE_WRAPPER": "${setting:useWrapper}",
           "SB_MAVEN_CMD": "${setting:mavenCommand}",

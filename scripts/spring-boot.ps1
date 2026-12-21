@@ -924,11 +924,12 @@ if ($Action -eq 'run-file' -or $Action -eq 'debug-file') {
 
 $SavedCfg = Get-AppSavedConfig -ProjectEntry $ProjectEntry -AppKey $Target.Value
 if ($FromDialog) {
-    $Profiles = $EnvProfiles
-    $BuildProfiles = $EnvBuildProfiles
-    $JvmArgsText = $EnvJvmArgs
-    $AppArgsText = $EnvAppArgs
-    $WorkDirText = $EnvWorkDir
+    # Winc v1 cannot refresh the form when the selected app changes.
+    $Profiles = [string]$SavedCfg['profiles']
+    $BuildProfiles = [string]$SavedCfg['buildProfiles']
+    $JvmArgsText = [string]$SavedCfg['jvmArgs']
+    $AppArgsText = [string]$SavedCfg['appArgs']
+    $WorkDirText = [string]$SavedCfg['workDir']
 } else {
     $Profiles = if ($EnvProfiles) { $EnvProfiles } elseif ($SavedCfg.ContainsKey('profiles')) { [string]$SavedCfg['profiles'] } else { '' }
     $BuildProfiles = if ($EnvBuildProfiles) { $EnvBuildProfiles } elseif ($SavedCfg.ContainsKey('buildProfiles')) { [string]$SavedCfg['buildProfiles'] } else { '' }

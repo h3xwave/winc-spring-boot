@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-两端只在显式 `save-config` 时写入；Windows 的 `-DryRun` 对保存命令也只预览。
+两端只在显式 `save-config` 时写入；Windows 的 `-DryRun` 对保存命令也只预览。启动时读取哪些值见[弹窗入口参数](2026-12-21-dialog-options.md)。
 
 ## Alternatives considered
 

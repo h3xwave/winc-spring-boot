@@ -19,6 +19,13 @@
   - 快捷键：`ctrl+alt+r`（启动）、`ctrl+alt+d`（调试）
   - 终端日志中的 Java/Maven/Kotlin 错误与调用栈支持 `Ctrl + 点击` 跳转源码行。
 
+## 切换应用入口
+
+Winc v1 切换入口不会回填表单。弹窗启动、调试只读所选入口已保存的参数，没有独立配置时使用项目通用参数（如有），不使用未保存的输入。
+
+- 要修改参数，先选入口并填全 Spring Profile、Maven Profile、JVM 参数、程序参数与工作目录，再点「保存表单参数」。这会将该入口设为默认，留空的字段会清除原值。不选入口时保存的是项目通用参数。
+- 查看已存值：按项目路径与入口查找 Windows 的 `%LOCALAPPDATA%\winc-plugins\spring-boot-projects.json`，或 POSIX 的 `${XDG_STATE_HOME:-$HOME/.local/state}/winc-plugins/spring-boot-projects.tsv`（前两列为项目与入口，后五列顺序同上）。请勿公开含敏感参数的内容。
+
 ## 依赖环境
 
 - Winc `>=0.3.798`
