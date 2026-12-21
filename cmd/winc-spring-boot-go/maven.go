@@ -252,6 +252,12 @@ func launch(ctx context.Context, root string, app app, stdout, stderr io.Writer)
 	if !filepath.IsAbs(classes) {
 		return fmt.Errorf("Maven did not return an absolute output directory: %q", classes)
 	}
+	if err := validateMainSource(module, app); err != nil {
+		return err
+	}
+	if err := validateMainOutput(classes, app); err != nil {
+		return err
+	}
 	cp := classes
 	if entries := strings.TrimRight(string(deps), "\r\n"); entries != "" {
 		cp += string(os.PathListSeparator) + entries

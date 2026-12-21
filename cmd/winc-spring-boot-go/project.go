@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -24,6 +25,7 @@ type app struct {
 	Label            string   `json:"label"`
 	Module           string   `json:"module"`
 	MainClass        string   `json:"mainClass"`
+	MainSource       string   `json:"mainSource,omitempty"`
 	WorkingDirectory string   `json:"workingDirectory"`
 	Profiles         []string `json:"profiles"`
 	MavenProfiles    []string `json:"mavenProfiles"`
@@ -65,8 +67,14 @@ func readProject(root string) (*project, error) {
 		if a.ID == "" || seen[a.ID] || strings.ContainsAny(a.ID, "\t\r\n\x00") {
 			return nil, fmt.Errorf("apps[%d] requires a unique single-line id", i)
 		}
-		if a.MainClass == "" || strings.HasPrefix(a.MainClass, "-") || strings.ContainsAny(a.MainClass, "/\\:; \t\r\n\x00") {
+		if !className.MatchString(a.MainClass) {
 			return nil, fmt.Errorf("app %q requires a Java main class name", a.ID)
+		}
+		if a.MainSource != "" {
+			a.MainSource = filepath.Clean(filepath.FromSlash(a.MainSource))
+			if !filepath.IsLocal(a.MainSource) || !isSource(a.MainSource) {
+				return nil, fmt.Errorf("app %q mainSource must be a .java or .kt path relative to its module", a.ID)
+			}
 		}
 		if a.Label == "" {
 			a.Label = a.ID
@@ -112,9 +120,10 @@ func (p project) selectApp(id string, file string) (app, error) {
 			if !filepath.IsAbs(file) {
 				file = filepath.Join(p.Root, file)
 			}
+			path, err := filepath.Rel(filepath.Join(p.Root, module), file)
 			var exact []app
 			for _, a := range matches {
-				if a.matchesSource(filepath.Join(p.Root, module), file) {
+				if err == nil && slices.Contains(a.sourcePaths(), path) {
 					exact = append(exact, a)
 				}
 			}
@@ -141,18 +150,6 @@ func (p project) selectApp(id string, file string) (app, error) {
 		return p.Apps[0], nil
 	}
 	return app{}, errors.New("no application selected; choose an application or set defaultApp")
-}
-
-func (a app) matchesSource(module, file string) bool {
-	path, err := filepath.Rel(module, file)
-	if err != nil {
-		return false
-	}
-	path = filepath.ToSlash(path)
-	name := strings.ReplaceAll(a.MainClass, ".", "/")
-	return path == "src/main/java/"+name+".java" ||
-		path == "src/main/kotlin/"+name+".kt" ||
-		path == "src/main/kotlin/"+strings.TrimSuffix(name, "Kt")+".kt"
 }
 
 // Stop at the nearest Maven module. A non-runnable sibling must not be
