@@ -1,0 +1,852 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "declarative",
+  "license": "MIT",
+  "id": "h3xwave.spring-boot",
+  "name": "%plugin.name%",
+  "version": "1.0.0",
+  "winc": ">=0.3.798",
+  "description": "%plugin.description%",
+  "permissions": [
+    {
+      "kind": "process",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${plugin:dir}/scripts/spring-boot.ps1"]
+    },
+    {
+      "kind": "process",
+      "command": "sh",
+      "args": ["${plugin:dir}/scripts/spring-boot.sh"]
+    }
+  ],
+  "problemPatterns": {
+    "springBoot": [
+      {
+        "regexp": "^((?:[A-Za-z]:)?[^:\\s][^:]*?\\.java):(\\d+): (.*)$",
+        "file": 1,
+        "line": 2,
+        "message": 3
+      },
+      {
+        "regexp": "^\\[(ERROR|WARNING)\\] ((?:[A-Za-z]:)?[^:\\[\\]\\s][^:\\[\\]]*?):\\[(\\d+),(\\d+)\\] (.*)$",
+        "severity": 1,
+        "file": 2,
+        "line": 3,
+        "column": 4,
+        "message": 5
+      },
+      {
+        "regexp": "^\\s+(at [\\w$.]+\\(([^:()/\\\\]+\\.(?:java|kt)):(\\d+)\\))$",
+        "file": 2,
+        "line": 3,
+        "message": 1
+      },
+      {
+        "regexp": "^[ew]: file:///?((?:[A-Za-z]:)?/[^:]*?\\.kts?):(\\d+):(\\d+) (.*)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "message": 4
+      }
+    ]
+  },
+  "contributes": {
+    "settings": [
+      {
+        "key": "launchMode",
+        "title": "%setting.launchMode.title%",
+        "description": "%setting.launchMode.description%",
+        "type": "choice",
+        "options": ["direct", "buildTool"],
+        "optionLabels": ["%setting.launchMode.direct%", "%setting.launchMode.buildTool%"],
+        "default": "direct"
+      },
+      {
+        "key": "useWrapper",
+        "title": "%setting.useWrapper.title%",
+        "description": "%setting.useWrapper.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "mavenCommand",
+        "title": "%setting.mavenCommand.title%",
+        "description": "%setting.mavenCommand.description%",
+        "type": "choice",
+        "options": ["auto", "mvn", "mvnd"],
+        "optionLabels": [
+          "%setting.mavenCommand.auto%",
+          "%setting.mavenCommand.mvn%",
+          "%setting.mavenCommand.mvnd%"
+        ],
+        "default": "auto"
+      },
+      {
+        "key": "debugPort",
+        "title": "%setting.debugPort.title%",
+        "description": "%setting.debugPort.description%",
+        "type": "number",
+        "integer": true,
+        "min": 1024,
+        "max": 65535,
+        "default": 5005
+      },
+      {
+        "key": "debugSuspend",
+        "title": "%setting.debugSuspend.title%",
+        "description": "%setting.debugSuspend.description%",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "javaHome",
+        "title": "%setting.javaHome.title%",
+        "description": "%setting.javaHome.description%",
+        "type": "string",
+        "default": "",
+        "placeholder": "%setting.javaHome.placeholder%"
+      }
+    ],
+    "inputs": [
+      {
+        "key": "app",
+        "title": "%input.app.title%",
+        "description": "%input.app.description%",
+        "type": "choice",
+        "required": false,
+        "remember": true,
+        "discover": {
+          "command": {
+            "shell": false,
+            "command": { "default": "sh", "windows": "powershell" },
+            "args": {
+              "default": ["${plugin:dir}/scripts/spring-boot.sh", "discover", "${project:root}"],
+              "windows": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${plugin:dir}/scripts/spring-boot.ps1",
+                "-Action",
+                "discover",
+                "-ProjectRoot",
+                "${project:root}"
+              ]
+            },
+            "cwd": "${project:root}"
+          }
+        }
+      },
+      {
+        "key": "profiles",
+        "title": "%input.profiles.title%",
+        "description": "%input.profiles.description%",
+        "type": "text",
+        "default": "",
+        "required": false,
+        "remember": true,
+        "placeholder": "%input.profiles.placeholder%"
+      },
+      {
+        "key": "buildProfiles",
+        "title": "%input.buildProfiles.title%",
+        "description": "%input.buildProfiles.description%",
+        "type": "text",
+        "default": "",
+        "required": false,
+        "remember": true,
+        "placeholder": "%input.buildProfiles.placeholder%"
+      },
+      {
+        "key": "jvmArgs",
+        "title": "%input.jvmArgs.title%",
+        "description": "%input.jvmArgs.description%",
+        "type": "text",
+        "default": "",
+        "required": false,
+        "remember": true,
+        "placeholder": "%input.jvmArgs.placeholder%"
+      },
+      {
+        "key": "appArgs",
+        "title": "%input.appArgs.title%",
+        "description": "%input.appArgs.description%",
+        "type": "text",
+        "default": "",
+        "required": false,
+        "remember": true,
+        "placeholder": "%input.appArgs.placeholder%"
+      },
+      {
+        "key": "workDir",
+        "title": "%input.workDir.title%",
+        "description": "%input.workDir.description%",
+        "type": "text",
+        "default": "",
+        "required": false,
+        "remember": true,
+        "placeholder": "%input.workDir.placeholder%"
+      }
+    ],
+    "commands": [
+      {
+        "id": "run",
+        "title": "%command.run%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "run", "${project:root}"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "run",
+            "-ProjectRoot",
+            "${project:root}"
+          ]
+        },
+        "env": {
+          "SB_LAUNCH_MODE": "${setting:launchMode}",
+          "SB_USE_WRAPPER": "${setting:useWrapper}",
+          "SB_MAVEN_CMD": "${setting:mavenCommand}",
+          "SB_DEBUG_PORT": "${setting:debugPort}",
+          "SB_DEBUG_SUSPEND": "${setting:debugSuspend}",
+          "SB_JAVA_HOME": "${setting:javaHome}",
+          "SB_FILE": "${file:path}"
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        },
+        "problemPattern": "springBoot"
+      },
+      {
+        "id": "debug",
+        "title": "%command.debug%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "debug", "${project:root}"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "debug",
+            "-ProjectRoot",
+            "${project:root}"
+          ]
+        },
+        "env": {
+          "SB_LAUNCH_MODE": "${setting:launchMode}",
+          "SB_USE_WRAPPER": "${setting:useWrapper}",
+          "SB_MAVEN_CMD": "${setting:mavenCommand}",
+          "SB_DEBUG_PORT": "${setting:debugPort}",
+          "SB_DEBUG_SUSPEND": "${setting:debugSuspend}",
+          "SB_JAVA_HOME": "${setting:javaHome}",
+          "SB_FILE": "${file:path}"
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        },
+        "problemPattern": "springBoot"
+      },
+      {
+        "id": "reuse",
+        "title": "%command.reuse%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "reuse", "${project:root}"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "reuse",
+            "-ProjectRoot",
+            "${project:root}"
+          ]
+        },
+        "env": {
+          "SB_LAUNCH_MODE": "${setting:launchMode}",
+          "SB_USE_WRAPPER": "${setting:useWrapper}",
+          "SB_MAVEN_CMD": "${setting:mavenCommand}",
+          "SB_DEBUG_PORT": "${setting:debugPort}",
+          "SB_DEBUG_SUSPEND": "${setting:debugSuspend}",
+          "SB_JAVA_HOME": "${setting:javaHome}",
+          "SB_FILE": "${file:path}"
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        },
+        "problemPattern": "springBoot"
+      },
+      {
+        "id": "compile-reload",
+        "title": "%command.compileReload%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "compile-reload", "${project:root}"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "compile-reload",
+            "-ProjectRoot",
+            "${project:root}"
+          ]
+        },
+        "env": {
+          "SB_LAUNCH_MODE": "${setting:launchMode}",
+          "SB_USE_WRAPPER": "${setting:useWrapper}",
+          "SB_MAVEN_CMD": "${setting:mavenCommand}",
+          "SB_JAVA_HOME": "${setting:javaHome}",
+          "SB_FILE": "${file:path}"
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        },
+        "problemPattern": "springBoot"
+      },
+      {
+        "id": "run-file",
+        "title": "%command.runFile%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "run-file", "${project:root}"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "run-file",
+            "-ProjectRoot",
+            "${project:root}"
+          ]
+        },
+        "env": {
+          "SB_LAUNCH_MODE": "${setting:launchMode}",
+          "SB_USE_WRAPPER": "${setting:useWrapper}",
+          "SB_MAVEN_CMD": "${setting:mavenCommand}",
+          "SB_DEBUG_PORT": "${setting:debugPort}",
+          "SB_DEBUG_SUSPEND": "${setting:debugSuspend}",
+          "SB_JAVA_HOME": "${setting:javaHome}",
+          "SB_FILE": "${file:path}"
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "extensions": ["java", "kt"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        },
+        "problemPattern": "springBoot"
+      },
+      {
+        "id": "debug-file",
+        "title": "%command.debugFile%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "debug-file", "${project:root}"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "debug-file",
+            "-ProjectRoot",
+            "${project:root}"
+          ]
+        },
+        "env": {
+          "SB_LAUNCH_MODE": "${setting:launchMode}",
+          "SB_USE_WRAPPER": "${setting:useWrapper}",
+          "SB_MAVEN_CMD": "${setting:mavenCommand}",
+          "SB_DEBUG_PORT": "${setting:debugPort}",
+          "SB_DEBUG_SUSPEND": "${setting:debugSuspend}",
+          "SB_JAVA_HOME": "${setting:javaHome}",
+          "SB_FILE": "${file:path}"
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "extensions": ["java", "kt"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        },
+        "problemPattern": "springBoot"
+      },
+      {
+        "id": "save-config",
+        "title": "%command.saveConfig%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "save-config", "${project:root}"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "save-config",
+            "-ProjectRoot",
+            "${project:root}"
+          ]
+        },
+        "env": {
+          "SB_APP": "${input:app}",
+          "SB_PROFILES": "${input:profiles}",
+          "SB_BUILD_PROFILES": "${input:buildProfiles}",
+          "SB_JVM_ARGS": "${input:jvmArgs}",
+          "SB_APP_ARGS": "${input:appArgs}",
+          "SB_WORK_DIR": "${input:workDir}"
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "id": "run-dialog",
+        "title": "%command.runDialog%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "run", "${project:root}", "--from-dialog"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "run",
+            "-ProjectRoot",
+            "${project:root}",
+            "-FromDialog"
+          ]
+        },
+        "env": {
+          "SB_APP": "${input:app}",
+          "SB_PROFILES": "${input:profiles}",
+          "SB_BUILD_PROFILES": "${input:buildProfiles}",
+          "SB_JVM_ARGS": "${input:jvmArgs}",
+          "SB_APP_ARGS": "${input:appArgs}",
+          "SB_WORK_DIR": "${input:workDir}",
+          "SB_LAUNCH_MODE": "${setting:launchMode}",
+          "SB_USE_WRAPPER": "${setting:useWrapper}",
+          "SB_MAVEN_CMD": "${setting:mavenCommand}",
+          "SB_DEBUG_PORT": "${setting:debugPort}",
+          "SB_DEBUG_SUSPEND": "${setting:debugSuspend}",
+          "SB_JAVA_HOME": "${setting:javaHome}"
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        },
+        "problemPattern": "springBoot"
+      },
+      {
+        "id": "debug-dialog",
+        "title": "%command.debugDialog%",
+        "shell": false,
+        "command": { "default": "sh", "windows": "powershell" },
+        "args": {
+          "default": ["${plugin:dir}/scripts/spring-boot.sh", "debug", "${project:root}", "--from-dialog"],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/scripts/spring-boot.ps1",
+            "-Action",
+            "debug",
+            "-ProjectRoot",
+            "${project:root}",
+            "-FromDialog"
+          ]
+        },
+        "env": {
+          "SB_APP": "${input:app}",
+          "SB_PROFILES": "${input:profiles}",
+          "SB_BUILD_PROFILES": "${input:buildProfiles}",
+          "SB_JVM_ARGS": "${input:jvmArgs}",
+          "SB_APP_ARGS": "${input:appArgs}",
+          "SB_WORK_DIR": "${input:workDir}",
+          "SB_LAUNCH_MODE": "${setting:launchMode}",
+          "SB_USE_WRAPPER": "${setting:useWrapper}",
+          "SB_MAVEN_CMD": "${setting:mavenCommand}",
+          "SB_DEBUG_PORT": "${setting:debugPort}",
+          "SB_DEBUG_SUSPEND": "${setting:debugSuspend}",
+          "SB_JAVA_HOME": "${setting:javaHome}"
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        },
+        "problemPattern": "springBoot"
+      }
+    ],
+    "dialogs": [
+      {
+        "id": "launcher",
+        "title": "%dialog.launcher.title%",
+        "description": "%dialog.launcher.description%",
+        "fields": [
+          "app",
+          "profiles",
+          "buildProfiles",
+          "jvmArgs",
+          "appArgs",
+          "workDir",
+          "launchMode",
+          "debugPort",
+          "debugSuspend"
+        ],
+        "footer": {
+          "left": {
+            "title": "%dialog.launcher.save%",
+            "command": "h3xwave.spring-boot.save-config"
+          },
+          "right": [
+            {
+              "title": "%dialog.launcher.debug%",
+              "command": "h3xwave.spring-boot.debug-dialog"
+            },
+            {
+              "title": "%dialog.launcher.run%",
+              "command": "h3xwave.spring-boot.run-dialog"
+            }
+          ]
+        }
+      }
+    ],
+    "buttons": [
+      {
+        "command": "h3xwave.spring-boot.run",
+        "where": "toolbar",
+        "title": "%button.run%",
+        "icon": "winc:run",
+        "when": {
+          "extensions": ["java", "kt", "xml", "yml", "yaml", "properties", "gradle", "kts"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot.debug",
+        "where": "toolbar",
+        "title": "%button.debug%",
+        "icon": "winc:debug",
+        "when": {
+          "extensions": ["java", "kt", "xml", "yml", "yaml", "properties", "gradle", "kts"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot.reuse",
+        "where": "toolbar",
+        "title": "%button.reuse%",
+        "icon": "winc:restart",
+        "when": {
+          "extensions": ["java", "kt", "xml", "yml", "yaml", "properties", "gradle", "kts"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot.compile-reload",
+        "where": "toolbar",
+        "title": "%button.compileReload%",
+        "icon": "winc:refresh",
+        "when": {
+          "extensions": ["java", "kt", "xml", "yml", "yaml", "properties", "gradle", "kts"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "dialog:h3xwave.spring-boot.launcher",
+        "where": "toolbar",
+        "title": "%button.launcher%",
+        "icon": "winc:configure",
+        "when": {
+          "extensions": ["java", "kt", "xml", "yml", "yaml", "properties", "gradle", "kts"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "dialog:h3xwave.spring-boot.launcher",
+        "where": "statusBar",
+        "title": "%button.launcher%",
+        "icon": "winc:configure",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      }
+    ],
+    "menus": [
+      {
+        "command": "h3xwave.spring-boot.run-file",
+        "where": ["file", "tab", "editor"],
+        "title": "%menu.runFile%",
+        "icon": "winc:run",
+        "when": {
+          "extensions": ["java", "kt"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot.debug-file",
+        "where": ["file", "tab", "editor"],
+        "title": "%menu.debugFile%",
+        "icon": "winc:debug",
+        "when": {
+          "extensions": ["java", "kt"],
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot.run",
+        "where": ["folder", "project"],
+        "title": "%menu.run%",
+        "icon": "winc:run",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot.debug",
+        "where": ["folder", "project"],
+        "title": "%menu.debug%",
+        "icon": "winc:debug",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot.reuse",
+        "where": ["folder", "project"],
+        "title": "%menu.reuse%",
+        "icon": "winc:restart",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "h3xwave.spring-boot.compile-reload",
+        "where": ["folder", "project"],
+        "title": "%menu.compileReload%",
+        "icon": "winc:refresh",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "dialog:h3xwave.spring-boot.launcher",
+        "where": ["folder", "project"],
+        "title": "%menu.launcher%",
+        "icon": "winc:configure",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "ctrl+alt+r",
+        "command": "h3xwave.spring-boot.run",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "key": "ctrl+alt+d",
+        "command": "h3xwave.spring-boot.debug",
+        "when": {
+          "projectFiles": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      }
+    ]
+  }
+}
