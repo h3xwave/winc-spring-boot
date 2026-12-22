@@ -64,6 +64,13 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
+	if request.jvmArgs != "" {
+		extra, err := optionWords(request.jvmArgs)
+		if err != nil {
+			return fmt.Errorf("additional JVM options: %w", err)
+		}
+		app.JVMArgs = append(app.JVMArgs, extra...)
+	}
 	if request.mode == "debug" {
 		if err := app.enableDebug(request.port, request.suspend); err != nil {
 			return err
@@ -84,6 +91,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 
 type invocation struct {
 	mode, root, activeFile, appID string
+	jvmArgs                       string
 	session                       string
 	port                          int
 	suspend                       bool
@@ -108,6 +116,7 @@ func parseInvocation(args []string) (invocation, error) {
 	}
 	if request.mode == "run" || request.mode == "debug" {
 		flags.BoolVar(&request.managed, "managed", false, "restart this application's Winc session if already running")
+		flags.StringVar(&request.jvmArgs, "jvm-args", "", "additional JVM options for this launch")
 	}
 	if request.mode != "discover" && request.mode != "sessions" {
 		flags.StringVar(&request.appID, "app", "", "explicit application id")

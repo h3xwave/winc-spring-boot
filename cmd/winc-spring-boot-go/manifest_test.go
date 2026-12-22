@@ -36,9 +36,12 @@ func TestWincManifestCLIContract(t *testing.T) {
 		Contributes struct {
 			Commands, Buttons, Menus, Keybindings []manifestAction
 			Inputs                                []struct {
-				Key      string
-				Remember *bool
-				Discover struct{ Command manifestAction }
+				Key         string
+				Remember    *bool
+				Required    *bool
+				Default     string
+				Placeholder string
+				Discover    struct{ Command manifestAction }
 			}
 			Dialogs []struct {
 				ID     string
@@ -65,8 +68,10 @@ func TestWincManifestCLIContract(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "src", "main", "java", "with spaces.java")
 	const appID = "alternate"
+	const extra = `-Xmx1g -Dlabel='two words'`
 	substitutions := strings.NewReplacer(
 		"${project:root}", root, "${file:path}", file, "${input:app}", appID,
+		"${input:jvmArgs}", extra,
 		"${input:session}", "active-instance",
 		"${setting:debugPort}", "5105", "${setting:debugSuspend}", "true",
 	)
@@ -110,8 +115,17 @@ func TestWincManifestCLIContract(t *testing.T) {
 			t.Errorf("missing manifest setting %q", key)
 		}
 	}
-	var picker, sessions bool
+	var picker, sessions, options bool
 	for _, input := range manifest.Contributes.Inputs {
+		if input.Key == "jvmArgs" {
+			options = true
+			if input.Remember == nil || *input.Remember || input.Required == nil || *input.Required || input.Default != "" {
+				t.Fatal("JVM options must be optional and start blank on every fresh dialog")
+			}
+			if input.Placeholder != extra || strings.ContainsAny(input.Placeholder, "%!\"\r\n") {
+				t.Fatal("use the tested example accepted by Winc's Windows argument checks")
+			}
+		}
 		if input.Key == "app" {
 			picker = true
 			if r := parse(t, input.Discover.Command); r.mode != "discover" {
@@ -125,8 +139,8 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 		}
 	}
-	if !picker || !sessions {
-		t.Fatal("missing application or session picker")
+	if !picker || !sessions || !options {
+		t.Fatal("missing application picker, session picker or JVM options")
 	}
 
 	checkProjectFiles := func(t *testing.T, action manifestAction) {
@@ -152,6 +166,9 @@ func TestWincManifestCLIContract(t *testing.T) {
 				want.activeFile, want.session = "", "active-instance"
 			} else if selected {
 				want.activeFile, want.appID = "", appID
+				if want.managed {
+					want.jvmArgs = extra
+				}
 			}
 			if selected && (command.In != "background" || command.Output != "notify") {
 				t.Fatal("Winc reuses terminal slots by command ID, not by application")
@@ -193,8 +210,8 @@ func TestWincManifestCLIContract(t *testing.T) {
 			if !slices.Equal(dialog.Fields, []string{"session"}) || len(dialog.Footer.Right) != 1 || dialog.Footer.Right[0].Command != manifest.ID+".stop-selected" {
 				t.Fatal("Stop must operate only on the selected live session")
 			}
-		} else if !slices.Contains(dialog.Fields, "app") {
-			t.Errorf("dialog %q does not provide an application ID", dialog.ID)
+		} else if !slices.Equal(dialog.Fields, []string{"app", "jvmArgs", "debugPort", "debugSuspend"}) {
+			t.Errorf("dialog %q has unexpected fields: %v", dialog.ID, dialog.Fields)
 		}
 		for _, target := range dialog.Footer.Right {
 			if !hasCommand(target.Command) || !strings.HasSuffix(target.Command, "-selected") {

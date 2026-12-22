@@ -54,6 +54,8 @@ Use `"module": "."` for an application in the root module. Paths in the example 
 
 Open **Configure** for the application picker, debug settings and DevTools compilation. The picker remembers the last choice per project. Launch inside the dialog to use that choice; direct toolbar actions still use the active file and project default. Fast restart is CLI-only.
 
+**Additional JVM options** apply only to Run or Debug from this dialog. Separate options with spaces and use ASCII single quotes around values containing spaces, e.g. `-Xmx1g -Dlabel='two words'`. Windows Cmd validation may reject double quotes, `%` and `!`; put those options in the app's `jvmArgs` array instead. Dialog options are appended to that array for one launch, not saved. Reopening the dialog starts with a blank field. Avoid passwords in command-line arguments.
+
 **Multiple applications and restart:** Use **Configure → Run / Debug** for each app, with distinct service and debug ports. Each invocation runs independently in the background; see the plugin output for logs. Selecting the same app again stops it and rebuilds normally. Direct toolbar launches use integrated terminals, which Winc reuses by command even across apps. Do not use those for concurrent launches. Winc 0.3.1030 limits background commands to one hour; use separate terminals for long-running services.
 
 **Stop:** Open **Stop** on the toolbar, select a running app in this workspace and confirm. The list is independent of the project configuration, so renamed or removed entries remain stoppable under their original IDs. Stale selections cannot stop a replacement instance; reopen Stop to refresh.

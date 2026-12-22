@@ -52,7 +52,16 @@ func TestGoLauncher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var manifest struct{ Version string }
+	var manifest struct {
+		Version     string
+		Contributes struct {
+			Commands []struct {
+				ID   string
+				Args []string
+			}
+			Inputs []struct{ Key, Placeholder string }
+		}
+	}
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
 	}
@@ -92,12 +101,37 @@ func TestGoLauncher(t *testing.T) {
 	if !slices.Contains(strings.Split(discovered, "\n"), "app\tFixture App") {
 		t.Fatalf("missing configured app:\n%s", discovered)
 	}
-	output := run(t, root, binary, "run", "--root", root, "--file", filepath.Join(root, appSource))
+	// Use the literal dialog hint and real manifest arguments. This exercises
+	// the contract with Winc, not the editor's UI or its variable resolver.
+	var example string
+	for _, input := range manifest.Contributes.Inputs {
+		if input.Key == "jvmArgs" {
+			example = input.Placeholder
+		}
+	}
+	action := func(name, port string) []string {
+		t.Helper()
+		r := strings.NewReplacer("${project:root}", root, "${file:path}", filepath.Join(root, appSource),
+			"${input:app}", "app", "${input:jvmArgs}", example, "${setting:debugPort}", port, "${setting:debugSuspend}", "false")
+		for _, command := range manifest.Contributes.Commands {
+			if command.ID == name {
+				args := slices.Clone(command.Args)
+				for i := range args {
+					args[i] = r.Replace(args[i])
+				}
+				return args
+			}
+		}
+		t.Fatalf("missing command %s", name)
+		return nil
+	}
+	output := run(t, root, binary, action("run-selected", "")...)
 	lines := strings.Split(output, "\n")
 	for _, want := range []string{
 		"WINC_TEST_VERSION=NEW", "WINC_TEST_PROFILES=fixture",
 		"WINC_TEST_RESOURCE=OLD", "WINC_TEST_DEPENDENCY=false",
 		"WINC_TEST_JVM=one property value", "WINC_TEST_ARGS=first|one value|",
+		"WINC_TEST_LABEL=two words",
 	} {
 		if !slices.Contains(lines, want) {
 			t.Errorf("missing marker %q:\n%s", want, output)
@@ -128,7 +162,7 @@ func TestGoLauncher(t *testing.T) {
 	if !bytes.Equal(installedMarker(t, installed), old) {
 		t.Fatal("launch overwrote the installed OLD JAR")
 	}
-	t.Run("managed restart and stop", func(t *testing.T) { checkManagedRestart(t, root, binary) })
+	t.Run("managed restart and stop", func(t *testing.T) { checkManagedRestart(t, root, binary, action) })
 	reused := run(t, root, binary, "reuse", "--root", root, "--app", "app")
 	if !strings.Contains(reused, "WINC_TEST_VERSION=NEW") || strings.Contains(reused, "[INFO] BUILD SUCCESS") {
 		t.Fatalf("expected reuse without Maven: %s", reused)
@@ -142,8 +176,8 @@ func TestGoLauncher(t *testing.T) {
 	}
 	write(t, root, "app space/extra resources/message.txt", "NEW")
 	rejectReuse("custom resource")
-	if out := run(t, root, binary, "run", "--root", root, "--app", "app"); !strings.Contains(out, "WINC_TEST_RESOURCE=NEW") {
-		t.Fatalf("ordinary run did not refresh the resource: %s", out)
+	if out := run(t, root, binary, action("run", "")...); !strings.Contains(out, "WINC_TEST_RESOURCE=NEW") || !strings.Contains(out, "WINC_TEST_LABEL=null") {
+		t.Fatalf("toolbar Run did not refresh the resource or inherited dialog options: %s", out)
 	}
 	write(t, root, "app space/custom java/demo/Helper.java", "package demo; class Helper { int updated; }")
 	rejectReuse("custom source")
@@ -270,14 +304,13 @@ func TestGoLauncher(t *testing.T) {
 
 }
 
-func checkManagedRestart(t *testing.T, root, binary string) {
-	// CLI-only check: integrated terminal reuse is controlled by Winc.
+func checkManagedRestart(t *testing.T, root, binary string, action func(string, string) []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	defer func() { _ = exec.Command(binary, "stop", "--root", root, "--app", "app").Run() }()
-	start := func(mode string, extra ...string) *exec.Cmd {
+	start := func(port int) *exec.Cmd {
 		t.Helper()
-		args := append([]string{mode, "--managed", "--root", root, "--app", "app"}, extra...)
+		args := action("debug-selected", fmt.Sprint(port))
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.Env = append(os.Environ(), "WINC_TEST_MANAGED=1")
 		stdin, err := cmd.StdinPipe()
@@ -298,14 +331,14 @@ func checkManagedRestart(t *testing.T, root, binary string) {
 		for scanner.Scan() {
 			line := scanner.Text()
 			if line == "WINC_MANAGED_READY" {
-				if mode == "debug" && !strings.Contains(log.String(), "Listening for transport dt_socket") {
+				if !strings.Contains(log.String(), "Listening for transport dt_socket") {
 					t.Fatal("missing JDWP on managed debug")
 				}
 				return cmd
 			}
 			log.WriteString(line + "\n")
 		}
-		t.Fatalf("%s failed: %v, %v\n%s", mode, scanner.Err(), cmd.Wait(), log.String())
+		t.Fatalf("debug failed: %v, %v\n%s", scanner.Err(), cmd.Wait(), log.String())
 		return nil
 	}
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -314,8 +347,8 @@ func checkManagedRestart(t *testing.T, root, binary string) {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	listener.Close()
-	first := start("debug", fmt.Sprintf("--port=%d", port))
-	second := start("debug", fmt.Sprintf("--port=%d", port))
+	first := start(port)
+	second := start(port)
 	if err := first.Wait(); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +533,12 @@ public class App {
             System.out.println("WINC_TEST_PROFILES=" + String.join(",", ctx.getEnvironment().getActiveProfiles()));
             System.out.println("WINC_TEST_JVM=" + System.getProperty("winc.test.jvm"));
             System.out.println("WINC_TEST_ARGS=" + String.join("|", args));
+            System.out.println("WINC_TEST_LABEL=" + System.getProperty("label"));
             if ("1".equals(System.getenv("WINC_TEST_MANAGED"))) {
+                if (!"two words".equals(System.getProperty("label")) ||
+                    !"one property value".equals(System.getProperty("winc.test.jvm"))) {
+                    throw new AssertionError("project or dialog JVM options lost");
+                }
                 System.out.println("WINC_MANAGED_READY");
                 System.in.read();
             }
