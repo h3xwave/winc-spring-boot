@@ -475,10 +475,26 @@
     ],
     "buttons": [
       {
-        "command": "h3xwave.spring-boot-go.run",
+        "command": "dialog:h3xwave.spring-boot-go.choose",
         "where": "toolbar",
-        "title": "%toolbar.run%",
-        "icon": "winc:run",
+        "title": "%toolbar.configure%",
+        "icon": "winc:configure",
+        "when": {
+          "projectFiles": [
+            ".winc/spring-boot-go.json",
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts"
+          ]
+        }
+      },
+      {
+        "command": "dialog:h3xwave.spring-boot-go.stop",
+        "where": "toolbar",
+        "title": "%toolbar.stop%",
+        "icon": "winc:stop",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -507,26 +523,10 @@
         }
       },
       {
-        "command": "dialog:h3xwave.spring-boot-go.choose",
+        "command": "h3xwave.spring-boot-go.run",
         "where": "toolbar",
-        "title": "%toolbar.configure%",
-        "icon": "winc:configure",
-        "when": {
-          "projectFiles": [
-            ".winc/spring-boot-go.json",
-            "pom.xml",
-            "build.gradle",
-            "build.gradle.kts",
-            "settings.gradle",
-            "settings.gradle.kts"
-          ]
-        }
-      },
-      {
-        "command": "dialog:h3xwave.spring-boot-go.stop",
-        "where": "toolbar",
-        "title": "%toolbar.stop%",
-        "icon": "winc:stop",
+        "title": "%toolbar.run%",
+        "icon": "winc:run",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",

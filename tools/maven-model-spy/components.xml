@@ -1,0 +1,9 @@
+<component-set>
+  <components>
+    <component>
+      <role>org.apache.maven.eventspy.EventSpy</role>
+      <role-hint>winc-spring-boot-model</role-hint>
+      <implementation>io.winc.spring.model.WincModelSpy</implementation>
+    </component>
+  </components>
+</component-set>

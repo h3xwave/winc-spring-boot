@@ -85,6 +85,8 @@ func TestGoLauncher(t *testing.T) {
 	}
 	t.Setenv("MAVEN_ARGS", "")
 	t.Setenv("WINC_FIXTURE_PROFILE", "")
+	t.Setenv("WINC_MAVEN_TIMINGS", "1")
+	t.Setenv("WINC_TEST_EXTRA_RESOURCE_ROOT", filepath.Join(root, "app space/optional resources"))
 	t.Setenv("MAVEN_OPTS", `-Dmaven.repo.local="`+local+`"`)
 	seedMaven(t, root, local)
 	installed := filepath.Join(local, "org/wincfixture/lib/1.0.0/lib-1.0.0.jar")
@@ -355,6 +357,57 @@ func TestGoLauncher(t *testing.T) {
 		}
 	})
 
+	t.Run("installed Maven 3.9 observer", func(t *testing.T) {
+		if runner := os.Getenv("WINC_MAVEN_RUNNER"); runner != "" && runner != "maven" {
+			t.Skipf("not an installed Maven run: %s", runner)
+		}
+		core, err := filepath.Glob(filepath.Join(os.Getenv("MAVEN_HOME"), "lib", "maven-core-3.9.*.jar"))
+		if err != nil || len(core) != 1 {
+			t.Skip("observer requires an installed Maven 3.9 distribution")
+		}
+		assertMavenRuns(t, output, 2)
+		args := []string{"run", "--root", root, "--app", "app"}
+		warm := run(t, root, binary, args...)
+		assertMavenRuns(t, warm, 1)
+		if !strings.Contains(warm, "WINC_TEST_VERSION=CHANGED") || !strings.Contains(warm, "WINC_TEST_DEPENDENCY=true") {
+			t.Fatalf("observer lost the reactor or effective profile: %s", warm)
+		}
+		const retained = "app space/target/custom classes/message.txt"
+		const added = "app space/another resource root/new.txt"
+		write(t, root, added, "observed root")
+		// An interpolated resource directory can change without changing the
+		// POM or the set of profile activation inputs.
+		t.Setenv("WINC_TEST_EXTRA_RESOURCE_ROOT", filepath.Dir(filepath.Join(root, added)))
+		drift := run(t, root, binary, args...)
+		assertMavenRuns(t, drift, 1)
+		rejectReuse("new effective resource root")
+		for name, want := range map[string]string{
+			retained: "NEW",
+			"app space/target/custom classes/new.txt": "observed root",
+		} {
+			if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+				t.Fatalf("expected output %s to be preserved: %q %v", name, got, err)
+			}
+		}
+		assertMavenRuns(t, run(t, root, binary, args...), 2)
+		assertMavenRuns(t, run(t, root, binary, args...), 1)
+
+		write(t, root, ".mvn/extensions.xml", "<extensions/>")
+		assertMavenRuns(t, run(t, root, binary, args...), 2)
+		// Also test with a newly valid receipt: the first fallback could
+		// otherwise be explained by the project fingerprint change alone.
+		assertMavenRuns(t, run(t, root, binary, args...), 2)
+	})
+
+}
+
+// Count Maven's own startup lines as well as the launcher timing declaration.
+func assertMavenRuns(t *testing.T, got string, want int) {
+	t.Helper()
+	if starts := strings.Count(got, "Scanning for projects..."); starts != want ||
+		!strings.Contains(got, fmt.Sprintf("invocations=%d", want)) {
+		t.Fatalf("expected %d Maven invocations:\n%s", want, got)
+	}
 }
 
 func checkManagedRestart(t *testing.T, root, binary string, action func(string, string) []string) {
@@ -540,7 +593,8 @@ func createProject(t *testing.T, root string) {
         <resources><resource><directory>${project.basedir}/extra resources</directory>
           <excludes><exclude>README.md</exclude><exclude>shared.txt</exclude><exclude>**/retired?.txt</exclude></excludes></resource>
           <resource><directory>${project.basedir}/other resources</directory>
-          <includes><include>**/*.txt</include></includes></resource></resources>
+          <includes><include>**/*.txt</include></includes></resource>
+          <resource><directory>${env.WINC_TEST_EXTRA_RESOURCE_ROOT}</directory></resource></resources>
       </build>
       <dependencies>
         <dependency><groupId>org.springframework.boot</groupId>

@@ -237,8 +237,11 @@ func TestWincManifestCLIContract(t *testing.T) {
 			toolbar = append(toolbar, button.Command)
 		}
 	}
-	if !slices.Equal(toolbar, []string{manifest.ID + ".run", manifest.ID + ".debug", "dialog:" + manifest.ID + ".choose", "dialog:" + manifest.ID + ".stop"}) {
-		t.Fatalf("unexpected toolbar: %v", toolbar)
+	// Winc places plugin buttons starting at the right edge. The overflow
+	// button belongs to Winc and must not count as a fifth plugin contribution.
+	slices.Reverse(toolbar)
+	if want := []string{manifest.ID + ".run", manifest.ID + ".debug", "dialog:" + manifest.ID + ".stop", "dialog:" + manifest.ID + ".choose"}; !slices.Equal(toolbar, want) {
+		t.Fatalf("toolbar from left to right = %v, want %v", toolbar, want)
 	}
 	dialogs := make(map[string]bool)
 	hasCommand := func(target string) bool {

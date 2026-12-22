@@ -141,11 +141,11 @@ func binariesWithJava(root, configured string) (tools, error) {
 
 type maven struct {
 	tools
-	root      string
-	settings  *mavenSettings
-	jvm, opts []string
-	stdout    io.Writer
-	stderr    io.Writer
+	root                string
+	settings            *mavenSettings
+	jvm, opts, extraEnv []string
+	stdout              io.Writer
+	stderr              io.Writer
 }
 
 func newMaven(t tools, root string, stdout, stderr io.Writer) (maven, error) {
@@ -187,7 +187,7 @@ func (m maven) command(ctx context.Context, args ...string) error {
 		args = append([]string{"--offline"}, args...)
 	}
 	args = append([]string{"-B", "-ntp"}, args...)
-	env := m.environment()
+	env := append(m.environment(), m.extraEnv...)
 	var cmd *exec.Cmd
 	switch {
 	case m.mvnd != "":
@@ -370,28 +370,30 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	// classpath goal run together. Separate per-run files avoid reusing old JAR
 	// lists or mixing exports from simultaneous calls.
 	export := "." + filepath.Base(temp) + ".classpath"
-	modelStart := time.Now()
-	model, err := m.effectiveModel(ctx, module, temp, profile)
-	if err != nil {
-		return err
-	}
-	modelElapsed := time.Since(modelStart)
-	if cacheErr == nil {
-		roots := []string{model.Source}
-		for _, resource := range model.Resources {
-			roots = append(roots, resource.Directory)
+	var model effectiveProject
+	var runtimeCP []byte
+	var observed bool
+	if cacheErr == nil && m.supportsModelObserver() {
+		if record, err := cache.readBuildRecord(); err == nil {
+			// The previous record supplies root hints only; Maven still
+			// compiles and exports the current model on every normal Run.
+			observed = cache.beforeCompile(app, record.roots...) == nil
 		}
-		cacheErr = cache.beforeCompile(app, roots...)
 	}
-	compileStart := time.Now()
-	runtimeCP, err := m.compileClasspath(ctx, module, export, build)
-	compileElapsed := time.Since(compileStart)
-	// Exported classpaths are no longer needed once read, even on an error.
-	// Never wait for a potentially long-lived JVM to exit to remove them.
+	if observed {
+		model, runtimeCP, err = m.observedBuild(ctx, module, temp, export, profile, build)
+		if err == nil {
+			cacheErr = cache.confirmModelRoots(app, model.inputRoots())
+		}
+	} else {
+		model, runtimeCP, err = m.separateBuild(ctx, module, temp, export, profile, build, func(model effectiveProject) {
+			if cacheErr == nil {
+				cacheErr = cache.beforeCompile(app, model.inputRoots()...)
+			}
+		})
+	}
+	// Release classpath exports before the application starts, even on error.
 	cleanReactorExports(root, export)
-	if os.Getenv("WINC_MAVEN_TIMINGS") == "1" {
-		fmt.Fprintf(stderr, "[Spring Boot] Maven model=%s compile+classpath=%s\n", modelElapsed.Round(time.Millisecond), compileElapsed.Round(time.Millisecond))
-	}
 	if err != nil {
 		return err
 	}
@@ -452,17 +454,38 @@ func (m maven) effectiveModel(ctx context.Context, module, temp string, profiles
 	if err := m.command(ctx, evaluate...); err != nil {
 		return model, m.settings.buildError("Maven project lookup", outputGoal, err)
 	}
-	b, err := os.ReadFile(outputFile)
+	defer os.Remove(outputFile)
+	return readEffectiveModel(outputFile)
+}
+
+func readEffectiveModel(path string) (effectiveProject, error) {
+	var model effectiveProject
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return model, fmt.Errorf("read Maven project: %w", err)
-	}
-	if err := os.Remove(outputFile); err != nil {
-		return model, fmt.Errorf("remove Maven project export: %w", err)
 	}
 	if err := xml.Unmarshal(b, &model); err != nil {
 		return model, fmt.Errorf("parse Maven project: %w", err)
 	}
 	return model, nil
+}
+
+func (m maven) separateBuild(ctx context.Context, module, temp, export string, profile, build []string, before func(effectiveProject)) (effectiveProject, []byte, error) {
+	start := time.Now()
+	model, err := m.effectiveModel(ctx, module, temp, profile)
+	if err != nil {
+		return model, nil, err
+	}
+	modelElapsed := time.Since(start)
+	if before != nil {
+		before(model)
+	}
+	start = time.Now()
+	cp, err := m.compileClasspath(ctx, module, export, build)
+	if os.Getenv("WINC_MAVEN_TIMINGS") == "1" {
+		fmt.Fprintf(m.stderr, "[Spring Boot] Maven model=%s compile+classpath=%s invocations=2\n", modelElapsed.Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
+	}
+	return model, cp, err
 }
 
 func (m maven) compileClasspath(ctx context.Context, module, export string, build []string) ([]byte, error) {
@@ -524,6 +547,14 @@ type effectiveProject struct {
 		Scope string `xml:"scope"`
 		Path  string `xml:"systemPath"`
 	} `xml:"dependencies>dependency"`
+}
+
+func (project effectiveProject) inputRoots() []string {
+	roots := []string{project.Source}
+	for _, resource := range project.Resources {
+		roots = append(roots, resource.Directory)
+	}
+	return roots
 }
 
 func (project effectiveProject) classpath(runtimeCP []byte) (string, string, error) {
