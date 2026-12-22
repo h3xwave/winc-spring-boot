@@ -145,6 +145,12 @@ func TestWincManifestCLIContract(t *testing.T) {
 
 	checkProjectFiles := func(t *testing.T, action manifestAction) {
 		t.Helper()
+		if action.ID == "test-class" || action.Command == manifest.ID+".test-class" {
+			if !slices.Equal(action.When.ProjectFiles, []string{"pom.xml"}) {
+				t.Fatal("test-class is Maven only")
+			}
+			return
+		}
 		for _, name := range []string{configFile, "pom.xml", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"} {
 			if !slices.Contains(action.When.ProjectFiles, name) {
 				t.Errorf("Winc action %q / %q cannot match a project with only %q: %v", action.ID, action.Command, name, action.When.ProjectFiles)

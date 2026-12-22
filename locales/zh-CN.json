@@ -1,4 +1,5 @@
 {
+  "command.testClass": "Maven：运行当前测试类",
   "plugin.name": "Spring Boot（Go）",
   "plugin.description": "自动发现、启动和调试 Maven、Gradle 的 Spring Boot 应用。",
   "input.app": "选择应用",

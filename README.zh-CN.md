@@ -52,6 +52,18 @@ Maven 编译项目并导出运行时类路径。只追加启动模块有效 POM 
 
 启动前会核对所选主类源码，并检查对应字节码是否存在；文件存在不代表本次重新编译。非标准源码路径可设置 `mainSource`，值为相对模块目录的 Java 或 Kotlin 文件路径。
 
+### 编译诊断、当前测试类与构建耗时
+
+在 Maven 工程的文件树、标签或编辑区右键已保存的 Java 测试，选「Maven：运行当前测试类」。CLI 等价命令是 `winc-spring-boot-go test-class --root . --file 测试文件.java`。按源文件声明的包名和文件名构造 Surefire 类名过滤器，用根 Reactor 构建测试模块及所需模块，不执行 `install`，也不启动 Spring。支持标准 `src/test/java`。在其他标准测试源码树或残留的 `target/test-classes` 里发现相同全类名时，会用 Maven 的有效 POM 确定该目录是否实际参与本次 Reactor，仅对确实参与的冲突在测试执行前拒绝。未纳入构建的示例不阻塞测试。非标准或额外生成的测试目录不在此检查范围内。操作会检查所选模块的 `target/surefire-reports` 中有本次的标准 XML 报告；自定义或禁用 XML 报告时不能确认测试结果。
+
+测试使用项目 Maven/JDK 设置；当前模块内只有一个应用或匹配默认应用时采用其构建 JDK 和 Maven Profiles，不把运行期环境变量或调试参数交给 Maven。
+
+Maven/javac 打印的文件、行列、诊断信息已接入 Winc 的终端链接/问题面板。普通 JVM 堆栈中的 `App.java:12` 不含模块信息，不猜测同名文件。
+
+普通启动在相同 Reactor 根目录、相同 Maven Profiles 下查询所选模块有效模型并编译。模型还决定源码目录、资源规则和 system 依赖，并非只取输出路径。Winc 所在环境设置 `WINC_MAVEN_TIMINGS=1` 后，普通启动/调试会分别打印模型查询和编译/导出类路径的耗时。各模块的临时 classpath 导出文件在应用启动前就删除，失败路径也会清理。
+
+默认仍优先项目 Maven Wrapper，其次本机 Maven。可选装 Apache Maven Daemon 原生客户端，将 `mvnd`（Windows 为 `mvnd.exe`）放进 PATH，并在启动 Winc 前设置 `WINC_MAVEN_RUNNER=mvnd`。显式选择会替代 Wrapper；找不到 mvnd 会报错，不回退。Maven Daemon 是构建服务，不是停止列表中的应用。用实际工程分别测冷/热启动，不承诺固定加速。
+
 ## Gradle
 
 根目录无 POM 时，Gradle 项目使用 `gradlew` 或 `gradle` 执行目标模块的 `bootRun`（`JavaExec`）或 `classes`。`module` 填目录而非任务路径。省略 `workingDirectory` 即保留任务原有的工作目录。

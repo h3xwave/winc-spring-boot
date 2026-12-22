@@ -44,6 +44,9 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
+	if request.mode == "test-class" {
+		return runCurrentTest(ctx, request.root, request.activeFile, stdout, stderr)
+	}
 	if request.mode == "doctor" {
 		return doctor(request.root, request.appID, stdout)
 	}
@@ -128,7 +131,7 @@ type invocation struct {
 // launcher. It does not read a project or start a process.
 func parseInvocation(args []string) (invocation, error) {
 	var request invocation
-	modes := []string{"doctor", "init", "discover", "sessions", "run", "reuse", "debug", "stop", "compile-reload"}
+	modes := []string{"test-class", "doctor", "init", "discover", "sessions", "run", "reuse", "debug", "stop", "compile-reload"}
 	if len(args) == 0 || !slices.Contains(modes, args[0]) {
 		return request, fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
 	}
@@ -146,7 +149,9 @@ func parseInvocation(args []string) (invocation, error) {
 		flags.StringVar(&request.jvmArgs, "jvm-args", "", "additional JVM options for this launch")
 	}
 	if request.mode != "init" && request.mode != "discover" && request.mode != "sessions" {
-		flags.StringVar(&request.appID, "app", "", "explicit application id")
+		if request.mode != "test-class" {
+			flags.StringVar(&request.appID, "app", "", "explicit application id")
+		}
 		if request.mode == "stop" {
 			flags.Func("session", "running instance from sessions", func(value string) error {
 				if value == "" {

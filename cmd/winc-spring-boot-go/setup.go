@@ -136,6 +136,8 @@ func doctor(root, id string, out io.Writer) error {
 			mt, err := binariesWithJava(root, a.JavaHome)
 			if err != nil {
 				problems = append(problems, err)
+			} else if mt.mvnd != "" {
+				fmt.Fprintln(out, "  Maven Daemon:", mt.mvnd)
 			} else if mt.wrapper != "" {
 				fmt.Fprintln(out, "  Maven wrapper:", mt.wrapper)
 			} else {
