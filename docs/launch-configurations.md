@@ -22,7 +22,8 @@ selection, and command-line `--app` behavior.
   configuration and its explicit overrides. Type a name for either operation.
   **Set default** uses the selected named configuration for direct Run/Debug
   when no other app is inferred (or when the inferred app matches).
-  The Configure picker remembers its last choice in Winc; a saved default
+  The Configure picker remembers its last choice in Winc; picking a source in
+  Manage does not change it. A saved default
   never silently replaces an explicit selection or launches a different module
   when the current source points to another one.
 - Toolbar **Stop** lists live instances, even after a configuration is renamed

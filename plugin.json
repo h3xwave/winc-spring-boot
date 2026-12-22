@@ -102,6 +102,21 @@
         }
       },
       {
+        "key": "configurationSource",
+        "title": "%input.configuration%",
+        "type": "choice",
+        "required": false,
+        "remember": false,
+        "discover": {
+          "command": {
+            "shell": false,
+            "command": "winc-spring-boot-go",
+            "args": ["configurations", "--root", "${project:root}"],
+            "cwd": "${project:root}"
+          }
+        }
+      },
+      {
         "key": "launchName",
         "title": "%input.launchName%",
         "type": "text",
@@ -159,7 +174,7 @@
           "new-configuration",
           "--root",
           "${project:root}",
-          "--configuration=${input:configuration}",
+          "--configuration=${input:configurationSource}",
           "--name=${input:launchName}"
         ],
         "cwd": "${project:root}",
@@ -179,7 +194,7 @@
           "copy-configuration",
           "--root",
           "${project:root}",
-          "--configuration=${input:configuration}",
+          "--configuration=${input:configurationSource}",
           "--name=${input:launchName}"
         ],
         "cwd": "${project:root}",
@@ -199,7 +214,7 @@
           "default-configuration",
           "--root",
           "${project:root}",
-          "--configuration=${input:configuration}"
+          "--configuration=${input:configurationSource}"
         ],
         "cwd": "${project:root}",
         "in": "background",
@@ -434,7 +449,7 @@
         "id": "manage",
         "title": "%dialog.manage%",
         "description": "%dialog.manageHint%",
-        "fields": ["configuration", "launchName"],
+        "fields": ["configurationSource", "launchName"],
         "footer": {
           "left": {"title": "%command.editconfig%", "command": "h3xwave.spring-boot-go.edit-config"},
           "right": [

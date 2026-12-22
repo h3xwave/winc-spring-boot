@@ -74,7 +74,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 	const selection = "launch:alternate"
 	const extra = `-Xmx1g -Dlabel='two words'`
 	substitutions := strings.NewReplacer(
-		"${project:root}", root, "${file:path}", file, "${input:configuration}", selection, "${input:launchName}", "Example profile",
+		"${project:root}", root, "${file:path}", file, "${input:configuration}", selection, "${input:configurationSource}", "launch:manager-source", "${input:launchName}", "Example profile",
 		"${input:jvmArgs}", extra,
 		"${input:session}", "active-instance",
 		"${setting:debugPort}", "5105", "${setting:debugSuspend}", "true",
@@ -119,7 +119,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 			t.Errorf("missing manifest setting %q", key)
 		}
 	}
-	var picker, sessions, options bool
+	var picker, managementPicker, sessions, options bool
 	for _, input := range manifest.Contributes.Inputs {
 		if input.Key == "jvmArgs" {
 			options = true
@@ -132,8 +132,14 @@ func TestWincManifestCLIContract(t *testing.T) {
 		}
 		if input.Key == "configuration" {
 			picker = true
-			if r := parse(t, input.Discover.Command); r.mode != "configurations" || input.Required == nil || *input.Required {
-				t.Fatalf("picker must list launch configurations and allow Edit with no selection: %+v", r)
+			if r := parse(t, input.Discover.Command); r.mode != "configurations" || input.Required == nil || *input.Required || input.Remember == nil || !*input.Remember {
+				t.Fatalf("run picker must remember a launch choice and allow Edit with no selection: %+v", r)
+			}
+		}
+		if input.Key == "configurationSource" {
+			managementPicker = true
+			if r := parse(t, input.Discover.Command); r.mode != "configurations" || input.Required == nil || *input.Required || input.Remember == nil || *input.Remember {
+				t.Fatalf("management must use a separate, unremembered choice: %+v", r)
 			}
 		}
 		if input.Key == "session" {
@@ -143,8 +149,8 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 		}
 	}
-	if !picker || !sessions || !options {
-		t.Fatal("missing application picker, session picker or JVM options")
+	if !picker || !managementPicker || !sessions || !options {
+		t.Fatal("missing launch or management picker, session picker or JVM options")
 	}
 
 	checkProjectFiles := func(t *testing.T, action manifestAction) {
@@ -197,8 +203,10 @@ func TestWincManifestCLIContract(t *testing.T) {
 				if !ok || output["to"] != "open" || output["path"] != configFile {
 					t.Fatal("Edit must open the same project configuration file")
 				}
-			case "configuration-info", "new-configuration", "copy-configuration", "default-configuration":
+			case "configuration-info":
 				want.activeFile, want.configuration = "", selection
+			case "new-configuration", "copy-configuration", "default-configuration":
+				want.activeFile, want.configuration = "", "launch:manager-source"
 				if mode == "new-configuration" || mode == "copy-configuration" {
 					want.name = "Example profile"
 				}
@@ -253,7 +261,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 				t.Errorf("More options must inspect the selected configuration: %v", dialog.Fields)
 			}
 		case "manage":
-			if !slices.Equal(dialog.Fields, []any{"configuration", "launchName"}) || len(dialog.Footer.Right) != 3 {
+			if !slices.Equal(dialog.Fields, []any{"configurationSource", "launchName"}) || len(dialog.Footer.Right) != 3 {
 				t.Errorf("wrong manage fields: %v", dialog.Fields)
 			}
 		}
