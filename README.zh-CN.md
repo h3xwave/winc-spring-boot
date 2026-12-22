@@ -54,7 +54,7 @@ Maven 编译项目并导出运行时类路径。只追加启动模块有效 POM 
 
 ### 编译诊断、当前测试类与构建耗时
 
-在 Maven 工程的文件树、标签或编辑区右键已保存的 Java 测试，选「Maven：运行当前测试类」。CLI 等价命令是 `winc-spring-boot-go test-class --root . --file 测试文件.java`。按源文件声明的包名和文件名构造 Surefire 类名过滤器，用根 Reactor 构建测试模块及所需模块，不执行 `install`，也不启动 Spring。支持标准 `src/test/java`。若其他标准 Maven 测试树含相同全限定类名，执行前拒绝，而不会运行其他模块的同名测试。操作会检查所选模块的 `target/surefire-reports` 中有本次的标准 XML 报告；自定义或禁用 XML 报告时不能确认测试结果。
+在 Maven 工程的文件树、标签或编辑区右键已保存的 Java 测试，选「Maven：运行当前测试类」。CLI 等价命令是 `winc-spring-boot-go test-class --root . --file 测试文件.java`。按源文件声明的包名和文件名构造 Surefire 类名过滤器，用根 Reactor 构建测试模块及所需模块，不执行 `install`，也不启动 Spring。支持标准 `src/test/java`。在其他标准测试源码树或残留的 `target/test-classes` 里发现相同全类名时，会用 Maven 的有效 POM 确定该目录是否实际参与本次 Reactor，仅对确实参与的冲突在测试执行前拒绝。未纳入构建的示例不阻塞测试。非标准或额外生成的测试目录不在此检查范围内。操作会检查所选模块的 `target/surefire-reports` 中有本次的标准 XML 报告；自定义或禁用 XML 报告时不能确认测试结果。
 
 测试使用项目 Maven/JDK 设置；当前模块内只有一个应用或匹配默认应用时采用其构建 JDK 和 Maven Profiles，不把运行期环境变量或调试参数交给 Maven。
 

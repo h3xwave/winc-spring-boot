@@ -101,17 +101,37 @@ func TestMavenDeveloperFeedback(t *testing.T) {
 		t.Fatal("unrelated test ran")
 	}
 
-	// A matching FQCN in an upstream test tree must never execute in place
-	// of the selected module's class. No install or changes to project POMs.
+	// An unrelated nested Maven example with the same FQCN is *not* a
+	// participant in -pl/-am; it must not block the selected class.
+	write(t, root, "examples/inactive/pom.xml", header+parent+"</project>")
+	write(t, root, "examples/inactive/src/test/java/demo/SingleTest.java", `package demo; public class SingleTest {}`)
+	run(t, root, binary, args...)
+
+	// A participant with matching source or a left-over compiled class must
+	// never run in place of the selected test. Inspect the reactor, not tests.
+	assertRejected := func() {
+		t.Helper()
+		dup := exec.Command(binary, args...)
+		dup.Dir = root
+		rejected, err := dup.CombinedOutput()
+		if err == nil || !strings.Contains(string(rejected), "ambiguous Maven test demo.SingleTest") || strings.Contains(string(rejected), "--- surefire:") {
+			t.Fatalf("did not refuse duplicate before Surefire: %v\n%s", err, rejected)
+		}
+	}
 	duplicate := "lib/src/test/java/demo/SingleTest.java"
 	write(t, root, duplicate, `package demo; public class SingleTest { static { throwIfLoaded(); } static void throwIfLoaded(){throw new AssertionError("wrong module");} }`)
-	dup := exec.Command(binary, args...)
-	dup.Dir = root
-	rejected, err := dup.CombinedOutput()
-	if err == nil || !strings.Contains(string(rejected), "ambiguous Maven test demo.SingleTest") || strings.Contains(string(rejected), "[INFO] Building") {
-		t.Fatalf("did not refuse duplicate before Maven: %v\n%s", err, rejected)
-	}
+	assertRejected()
 	if err := os.Remove(filepath.Join(root, filepath.FromSlash(duplicate))); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(filepath.Join(root, "app with space", "target", "test-classes", "demo", "SingleTest.class"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := "lib/target/test-classes/demo/SingleTest.class"
+	write(t, root, stale, string(data))
+	assertRejected()
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(stale))); err != nil {
 		t.Fatal(err)
 	}
 

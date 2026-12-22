@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -59,10 +60,11 @@ func testClassName(file string) (string, error) {
 }
 
 // Surefire -Dtest applies to every -am module. Avoid executing another
-// module's tests by accident: detect a second matching source in conventional
-// Maven test trees before dispatch. Only a colliding filename is opened.
+// module's tests by accident. Look for matching sources or stale compiled
+// bytecode in conventional Maven trees. Only colliding source names are read.
 func otherTestModules(root, selected, name string) ([]string, error) {
 	var result []string
+	classFile := filepath.FromSlash(strings.ReplaceAll(name, ".", "/")) + ".class"
 	simple := name[strings.LastIndexByte(name, '.')+1:] + ".java"
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -77,6 +79,12 @@ func otherTestModules(root, selected, name string) ([]string, error) {
 			}
 		} else if d.Name() == "pom.xml" && !samePath(filepath.Dir(path), selected) {
 			module := filepath.Dir(path)
+			output := filepath.Join(module, "target", "test-classes")
+			if st, statErr := os.Stat(filepath.Join(output, classFile)); statErr == nil && st.Mode().IsRegular() {
+				result = append(result, output)
+			} else if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+				return statErr
+			}
 			base := filepath.Join(module, "src", "test", "java")
 			return filepath.WalkDir(base, func(f string, e fs.DirEntry, err error) error {
 				if f == base && errors.Is(err, fs.ErrNotExist) {
@@ -90,7 +98,7 @@ func otherTestModules(root, selected, name string) ([]string, error) {
 				}
 				n, err := testClassName(f)
 				if err == nil && n == name {
-					result = append(result, module)
+					result = append(result, base)
 					return fs.SkipAll
 				}
 				return err
@@ -99,6 +107,60 @@ func otherTestModules(root, selected, name string) ([]string, error) {
 		return nil
 	})
 	return result, err
+}
+
+// Only a potential collision needs another Maven invocation. Ask Maven for
+// the exact profile-active -pl/-am reactor rather than treating unrelated
+// examples or inactive profile modules as grounds to reject a test.
+func selectedTestConflict(ctx context.Context, m maven, selection, suspects []string) (string, error) {
+	if len(suspects) == 0 {
+		return "", nil
+	}
+	tmp, err := os.MkdirTemp("", "winc-test-reactor-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	file := filepath.Join(tmp, "reactor.xml")
+	goal := strings.TrimSuffix(m.settings.goal(outputGoal), ":evaluate") + ":effective-pom"
+	args := append([]string{"-q"}, selection...)
+	if err := m.command(ctx, append(args, goal, "-Doutput="+file)...); err != nil {
+		return "", fmt.Errorf("resolve active Maven test modules: %w", err)
+	}
+	type pom struct {
+		Source string `xml:"build>testSourceDirectory"`
+		Output string `xml:"build>testOutputDirectory"`
+	}
+	var model struct {
+		XMLName xml.Name
+		pom
+		Projects []pom `xml:"project"`
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	if err := xml.Unmarshal(data, &model); err != nil {
+		return "", err
+	}
+	switch model.XMLName.Local {
+	case "project":
+		model.Projects = []pom{model.pom}
+	case "projects":
+	default:
+		return "", fmt.Errorf("unexpected Maven reactor description: %s", model.XMLName.Local)
+	}
+	if len(model.Projects) == 0 {
+		return "", errors.New("Maven did not report its test modules")
+	}
+	for _, p := range model.Projects {
+		for _, path := range suspects {
+			if samePath(path, p.Source) || samePath(path, p.Output) {
+				return path, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // Tests need build settings, not the app's runtime secrets or JDWP options.
@@ -162,12 +224,16 @@ func runCurrentTest(ctx context.Context, root, file string, out, stderr io.Write
 		args = append(args, "-N")
 	} else {
 		args = append(args, "-pl", "./"+filepath.ToSlash(module), "-am", "-Dsurefire.failIfNoSpecifiedTests=false")
-		others, err := otherTestModules(root, filepath.Join(root, module), name)
+		suspects, err := otherTestModules(root, filepath.Join(root, module), name)
 		if err != nil {
 			return err
 		}
-		if len(others) != 0 {
-			return fmt.Errorf("ambiguous Maven test %s also exists in %s; no tests were started", name, strings.Join(others, ", "))
+		conflict, err := selectedTestConflict(ctx, m, args, suspects)
+		if err != nil {
+			return err
+		}
+		if conflict != "" {
+			return fmt.Errorf("ambiguous Maven test %s also exists in active reactor test directory %s; no tests were started", name, conflict)
 		}
 	}
 	// Build current reactor dependencies without installing them in ~/.m2;
