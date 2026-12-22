@@ -55,6 +55,9 @@ func TestMavenDeveloperFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if local := os.Getenv("WINC_FEEDBACK_LOCAL_REPO"); local != "" {
+		write(t, root, ".mvn/maven.config", "-o\n-Dmaven.repo.local="+local+"\n")
+	}
 	const header = `<project><modelVersion>4.0.0</modelVersion>`
 	const parent = `<groupId>org.example.winc</groupId><artifactId>feedback</artifactId><version>0.0.1</version>`
 	write(t, root, "pom.xml", header+parent+`<packaging>pom</packaging><modules><module>lib</module><module>app with space</module></modules>
@@ -96,6 +99,20 @@ func TestMavenDeveloperFeedback(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(report, "TEST-demo.NotSelectedTest.xml")); !os.IsNotExist(err) {
 		t.Fatal("unrelated test ran")
+	}
+
+	// A matching FQCN in an upstream test tree must never execute in place
+	// of the selected module's class. No install or changes to project POMs.
+	duplicate := "lib/src/test/java/demo/SingleTest.java"
+	write(t, root, duplicate, `package demo; public class SingleTest { static { throwIfLoaded(); } static void throwIfLoaded(){throw new AssertionError("wrong module");} }`)
+	dup := exec.Command(binary, args...)
+	dup.Dir = root
+	rejected, err := dup.CombinedOutput()
+	if err == nil || !strings.Contains(string(rejected), "ambiguous Maven test demo.SingleTest") || strings.Contains(string(rejected), "[INFO] Building") {
+		t.Fatalf("did not refuse duplicate before Maven: %v\n%s", err, rejected)
+	}
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(duplicate))); err != nil {
+		t.Fatal(err)
 	}
 
 	// During the application's own main(), neither module may retain the

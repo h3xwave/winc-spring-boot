@@ -48,9 +48,11 @@ project(':service').projectDir = file('apps/my app')`)
 	// A persistent daemon can still write to its cache after --stop returns on Windows.
 	write("gradle.properties", "org.gradle.daemon=false\norg.gradle.configuration-cache=true\n")
 	write("build.gradle", `configure([rootProject, project(':service'), project(':lib')]) {
+    if (System.getenv('WINC_APP_ONLY') != null) throw new GradleException('application environment reached the build')
     apply plugin: 'java'
     tasks.register('bootRun', JavaExec) {
         mainClass = 'wrong.Default'
+        args 'project-argument'
         workingDir rootProject.file('project cwd')
         classpath = sourceSets.main.runtimeClasspath
         dependsOn 'prepareLaunch'
@@ -73,6 +75,7 @@ project(':binary') {
 	const source = `package demo;
 public class App {
     public static void main(String[] args) throws Exception {
+        System.out.println("APP_ENV=" + System.getenv("WINC_APP_ONLY"));
         System.out.println("APP=OLD|" + new java.io.File(System.getProperty("user.dir")).getName()
             + "|" + System.getenv("SPRING_PROFILES_ACTIVE") + "|" + System.getProperty("marker")
             + "|" + String.join("|", args));
@@ -121,12 +124,25 @@ public class App {
 	if err != nil {
 		t.Fatal(err)
 	}
+	write("gradle.env", "WINC_APP_ONLY='gradle file value'\n")
+	var runtimeConfig project
+	if err := json.Unmarshal(config, &runtimeConfig); err != nil {
+		t.Fatal(err)
+	}
+	runtimeConfig.Apps[0].EnvFile = "gradle.env"
+	if home := os.Getenv("JAVA_HOME"); home != "" {
+		runtimeConfig.Apps[0].JavaHome = home
+	}
+	config, err = json.Marshal(runtimeConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
 	write(configFile, string(config))
 	var log bytes.Buffer
 	if err := runCLI(context.Background(), []string{"run", "--root", root, "--file", "lib/src/main/java/Lib.java"}, &log, &log); err != nil {
 		t.Fatalf("run from library: %v\n%s", err, log.String())
 	}
-	for _, want := range []string{"WRAPPER_USED", "PREPARE=:service", expected} {
+	for _, want := range []string{"WRAPPER_USED", "APP_ENV=gradle file value", "PREPARE=:service", expected} {
 		if !strings.Contains(log.String(), want) {
 			t.Fatalf("library selection missing %q:\n%s", want, log.String())
 		}
@@ -151,6 +167,13 @@ public class App {
 	out := launch("debug", false, "Listening for transport dt_socket", "APP=ROOT|project cwd|")
 	if strings.Count(out, "APP=") != 1 {
 		t.Fatalf("root task selected more than one app:\n%s", out)
+	}
+	// Null preserves the project task arguments; explicit [] clears them.
+	a.Args = nil
+	launch("reuse", false, "project-argument")
+	a.Args = []string{}
+	if output := launch("reuse", false, "APP=ROOT|"); strings.Contains(output, "project-argument") {
+		t.Fatal("explicit empty args inherited the project defaults")
 	}
 	// No Java plugin, local sources or sourceSets in :binary. Only its task
 	// classpath knows how to build and load the application JAR.

@@ -54,7 +54,9 @@ Maven 编译项目并导出运行时类路径。只追加启动模块有效 POM 
 
 ### 编译诊断、当前测试类与构建耗时
 
-在 Maven 工程的文件树、标签或编辑区右键已保存的 Java 测试，选「Maven：运行当前测试类」。CLI 等价命令是 `winc-spring-boot-go test-class --root . --file 测试文件.java`。按源文件声明的包名和文件名构造 Surefire 类名过滤器，用根 Reactor 构建测试模块及所需模块，不执行 `install`，也不启动 Spring。支持标准 `src/test/java`。多模块操作会检查所选模块的 `target/surefire-reports` 中有本次的标准 XML 报告；自定义或禁用 XML 报告时不能确认测试结果。
+在 Maven 工程的文件树、标签或编辑区右键已保存的 Java 测试，选「Maven：运行当前测试类」。CLI 等价命令是 `winc-spring-boot-go test-class --root . --file 测试文件.java`。按源文件声明的包名和文件名构造 Surefire 类名过滤器，用根 Reactor 构建测试模块及所需模块，不执行 `install`，也不启动 Spring。支持标准 `src/test/java`。若其他标准 Maven 测试树含相同全限定类名，执行前拒绝，而不会运行其他模块的同名测试。操作会检查所选模块的 `target/surefire-reports` 中有本次的标准 XML 报告；自定义或禁用 XML 报告时不能确认测试结果。
+
+测试使用项目 Maven/JDK 设置；当前模块内只有一个应用或匹配默认应用时采用其构建 JDK 和 Maven Profiles，不把运行期环境变量或调试参数交给 Maven。
 
 Maven/javac 打印的文件、行列、诊断信息已接入 Winc 的终端链接/问题面板。普通 JVM 堆栈中的 `App.java:12` 不含模块信息，不猜测同名文件。
 
@@ -69,3 +71,5 @@ Maven/javac 打印的文件、行列、诊断信息已接入 Winc 的终端链�
 发现入口时只扫描标准源码树，不执行 Gradle 设置脚本，也不解析 `springBoot.mainClass`。未纳入构建的示例工程可能出现在列表中，启动时由 Gradle 核实模块。当前文件属于库模块或嵌套目录归属不明时，请设置 `defaultApp` 或手动选择应用。特殊源码布局可显式配置 `mainSource`；没有本地源码的任务也可以直接运行 JAR。
 
 启动和调试使用任务自身的类路径。快速重跑跳过主构建的其他任务（包括前置和收尾任务），在类路径目录和 JAR 中查找主类，不验证依赖新旧。改动后请普通启动。构建逻辑和复合构建仍可能执行。Wrapper 损坏时直接报错，不切换全局 Gradle。Windows 的工作区、Gradle 和临时目录需使用本地路径，并避开 `%`、`!`、`&` 等批处理特殊字符。
+
+**项目配置**：`winc-spring-boot-go doctor --root .` 显示实际启动器、JDK 和构建工具路径，不执行构建、不输出环境变量值。`init --root .` 自动发现应用并生成配置，不覆盖旧文件。见[可复制的完整配置示例](docs/project-options.md)，按应用设置 `javaHome`、`debugPort`、`envFile` / `env`，并指定离线 Maven 插件版本。请把私有环境文件加入项目的 `.gitignore`。

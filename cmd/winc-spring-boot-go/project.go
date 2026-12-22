@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,23 +15,31 @@ import (
 const configFile = ".winc/spring-boot-go.json"
 
 type project struct {
-	Root       string `json:"-"`
-	Gradle     bool   `json:"-"`
-	Version    int    `json:"version"`
-	DefaultApp string `json:"defaultApp"`
-	Apps       []app  `json:"apps"`
+	Root       string         `json:"-"`
+	Gradle     bool           `json:"-"`
+	Version    int            `json:"version"`
+	DefaultApp string         `json:"defaultApp,omitempty"`
+	JavaHome   string         `json:"javaHome,omitempty"`
+	Maven      *mavenSettings `json:"maven,omitempty"`
+	Apps       []app          `json:"apps"`
 }
 
 type app struct {
+	JavaHome  string            `json:"javaHome,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	EnvFile   string            `json:"envFile,omitempty"`
+	DebugPort int               `json:"debugPort,omitempty"`
+	maven     *mavenSettings
+
 	ID               string   `json:"id"`
 	Label            string   `json:"label"`
 	Module           string   `json:"module"`
 	MainClass        string   `json:"mainClass"`
 	MainSource       string   `json:"mainSource,omitempty"`
-	WorkingDirectory string   `json:"workingDirectory"`
-	Profiles         []string `json:"profiles"`
-	MavenProfiles    []string `json:"mavenProfiles"`
-	JVMArgs          []string `json:"jvmArgs"`
+	WorkingDirectory string   `json:"workingDirectory,omitempty"`
+	Profiles         []string `json:"profiles,omitempty"`
+	MavenProfiles    []string `json:"mavenProfiles,omitempty"`
+	JVMArgs          []string `json:"jvmArgs,omitempty"`
 	Args             []string `json:"args"`
 }
 
@@ -40,7 +50,11 @@ func readConfig(file string, p *project) error {
 	}
 	defer f.Close()
 
-	d := json.NewDecoder(f)
+	reader := bufio.NewReader(f)
+	if prefix, _ := reader.Peek(3); bytes.Equal(prefix, []byte{0xef, 0xbb, 0xbf}) {
+		_, _ = reader.Discard(3)
+	}
+	d := json.NewDecoder(reader)
 	d.DisallowUnknownFields()
 	if err := d.Decode(p); err != nil {
 		return fmt.Errorf("parse %s: %w", file, err)
@@ -83,6 +97,9 @@ func readProject(root string) (*project, error) {
 	} else if err := readConfig(file, p); err != nil {
 		return nil, err
 	}
+	if err := p.Maven.validate(); err != nil {
+		return nil, err
+	}
 	seen := make(map[string]bool)
 	for i := range p.Apps {
 		a := &p.Apps[i]
@@ -114,6 +131,22 @@ func readProject(root string) (*project, error) {
 				return nil, fmt.Errorf("app %q requires one Maven profile per item", a.ID)
 			}
 		}
+		if a.JavaHome == "" {
+			a.JavaHome = p.JavaHome
+		}
+		if a.JavaHome != "" && !filepath.IsAbs(a.JavaHome) {
+			a.JavaHome = filepath.Join(root, a.JavaHome)
+		}
+		if a.DebugPort != 0 && (a.DebugPort < 1024 || a.DebugPort > 65535) {
+			return nil, fmt.Errorf("app %q debugPort must be between 1024 and 65535", a.ID)
+		}
+		if err := validateAppEnv(a.Env); err != nil {
+			return nil, fmt.Errorf("app %q: %w", a.ID, err)
+		}
+		if a.EnvFile != "" && !filepath.IsLocal(filepath.FromSlash(a.EnvFile)) {
+			return nil, fmt.Errorf("app %q envFile must be relative to the workspace", a.ID)
+		}
+		a.maven = p.Maven
 		seen[a.ID] = true
 	}
 	if p.DefaultApp != "" && !seen[p.DefaultApp] {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -51,6 +52,18 @@ func TestMavenDaemonIsAnExplicitDriver(t *testing.T) {
 	if err != nil || got.mvnd != path || got.wrapper != "" {
 		t.Fatalf("daemon: %+v %v", got, err)
 	}
+	// Doctor must identify the executable that will actually handle the build.
+	entryFile(t, root, "pom.xml", "<project/>")
+	entryFile(t, root, configFile, `{"version":1,"apps":[{"id":"a","module":".","mainClass":"App"}]}`)
+	javac := "javac"
+	if runtime.GOOS == "windows" {
+		javac += ".exe"
+	}
+	entryFile(t, root, "bin/"+javac, "")
+	var log bytes.Buffer
+	if err := doctor(root, "", &log); err != nil || !strings.Contains(log.String(), "Maven Daemon: "+path) {
+		t.Fatalf("doctor did not identify mvnd: %v: %s", err, log.String())
+	}
 	t.Setenv("WINC_MAVEN_RUNNER", "")
 	got, err = binaries(root)
 	if err != nil || got.wrapper == "" || got.mvnd != "" {
@@ -86,6 +99,20 @@ func TestWincMavenPaths(t *testing.T) {
 		}
 		if !ok {
 			t.Errorf("not linked: %s", tc.line)
+		}
+	}
+}
+
+func TestCurrentTestUsesP1ProjectBuildSettings(t *testing.T) {
+	root := t.TempDir()
+	entryFile(t, root, "pom.xml", "<project/>")
+	entryFile(t, root, configFile, `{"version":1,"defaultApp":"service","javaHome":"project-jdk","maven":{"offline":true},"apps":[
+	{"id":"service","module":"svc","mainClass":"Service","javaHome":"app-jdk","mavenProfiles":["local"],"envFile":"not-read-for-tests.env","debugPort":5723},
+	{"id":"alt","module":"svc","mainClass":"Alt"}]}`)
+	for _, tc := range []struct{ module, jdk, profiles string }{{"svc", "app-jdk", "local"}, {"lib", "project-jdk", ""}} {
+		got, err := testBuildSettings(root, tc.module)
+		if err != nil || got.JavaHome != filepath.Join(root, tc.jdk) || got.maven == nil || !got.maven.Offline || strings.Join(got.MavenProfiles, ",") != tc.profiles {
+			t.Fatalf("settings for %s: %+v %v", tc.module, got, err)
 		}
 	}
 }

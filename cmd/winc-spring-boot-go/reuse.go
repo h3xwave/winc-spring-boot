@@ -87,6 +87,7 @@ func (c *reuseCache) buildInputs(resolvedTools tools, a app, modules *[]string) 
 	c.activationUnsupported = false
 	fmt.Fprintf(h, "v5 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, resolvedTools.java, resolvedTools.javaHome, resolvedTools.mavenHome, resolvedTools.classworlds, resolvedTools.wrapper, resolvedTools.mvnd})
 	fmt.Fprintf(h, "%q\n", a.MavenProfiles)
+	fmt.Fprintf(h, "%s %s\n", a.maven.goal(classpathGoal), a.maven.goal(outputGoal))
 	for _, key := range []string{"MAVEN_ARGS", "MAVEN_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"} {
 		fmt.Fprintf(h, "%q\n", os.Getenv(key))
 	}

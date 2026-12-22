@@ -44,6 +44,12 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if request.mode == "test-class" {
 		return runCurrentTest(ctx, request.root, request.activeFile, stdout, stderr)
 	}
+	if request.mode == "doctor" {
+		return doctor(request.root, request.appID, stdout)
+	}
+	if request.mode == "init" {
+		return initConfig(request.root, stdout)
+	}
 	if request.mode == "sessions" {
 		return listSessions(request.root, stdout)
 	}
@@ -67,6 +73,12 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
+	if request.mode != "compile-reload" {
+		app.Env, err = app.runtimeEnv(p.Root)
+		if err != nil {
+			return err
+		}
+	}
 	if request.jvmArgs != "" {
 		extra, err := optionWords(request.jvmArgs)
 		if err != nil {
@@ -75,6 +87,9 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		app.JVMArgs = append(app.JVMArgs, extra...)
 	}
 	if request.mode == "debug" {
+		if !request.explicitPort && app.DebugPort != 0 {
+			request.port = app.DebugPort
+		}
 		if err := app.enableDebug(request.port, request.suspend); err != nil {
 			return err
 		}
@@ -84,12 +99,19 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if p.Gradle {
 		start = gradleLaunch
 	}
-	if !request.managed {
+	execute := func(ctx context.Context) error {
+		// The previous managed JVM must release its port before the new run is checked.
+		if request.mode == "debug" {
+			if err := checkDebugPort(request.port); err != nil {
+				return err
+			}
+		}
 		return start(ctx, p.Root, app, request.mode, stdout, stderr)
 	}
-	return runSession(ctx, p.Root, app.ID, stdout, func(ctx context.Context) error {
-		return start(ctx, p.Root, app, request.mode, stdout, stderr)
-	})
+	if !request.managed {
+		return execute(ctx)
+	}
+	return runSession(ctx, p.Root, app.ID, stdout, execute)
 }
 
 type invocation struct {
@@ -99,13 +121,14 @@ type invocation struct {
 	port                          int
 	suspend                       bool
 	managed                       bool
+	explicitPort                  bool
 }
 
 // parseInvocation is the boundary between a Winc manifest action and the
 // launcher. It does not read a project or start a process.
 func parseInvocation(args []string) (invocation, error) {
 	var request invocation
-	modes := []string{"discover", "sessions", "run", "reuse", "debug", "stop", "compile-reload", "test-class"}
+	modes := []string{"test-class", "doctor", "init", "discover", "sessions", "run", "reuse", "debug", "stop", "compile-reload"}
 	if len(args) == 0 || !slices.Contains(modes, args[0]) {
 		return request, fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
 	}
@@ -114,14 +137,15 @@ func parseInvocation(args []string) (invocation, error) {
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&request.root, "root", ".", "Maven or Gradle workspace")
 	if request.mode == "debug" {
-		flags.IntVar(&request.port, "port", 5005, "local JDWP port")
+		flags.IntVar(&request.port, "port", 5005, "override application JDWP port")
+		flags.IntVar(&request.port, "default-port", 5005, "editor fallback JDWP port")
 		flags.BoolVar(&request.suspend, "suspend", false, "wait for a debugger before main")
 	}
 	if request.mode == "run" || request.mode == "debug" {
 		flags.BoolVar(&request.managed, "managed", false, "restart this application's Winc session if already running")
 		flags.StringVar(&request.jvmArgs, "jvm-args", "", "additional JVM options for this launch")
 	}
-	if request.mode != "discover" && request.mode != "sessions" {
+	if request.mode != "init" && request.mode != "discover" && request.mode != "sessions" {
 		if request.mode != "test-class" {
 			flags.StringVar(&request.appID, "app", "", "explicit application id")
 		}
@@ -133,13 +157,18 @@ func parseInvocation(args []string) (invocation, error) {
 				request.session = value
 				return nil
 			})
-		} else {
+		} else if request.mode != "doctor" {
 			flags.StringVar(&request.activeFile, "file", "", "active source file")
 		}
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return request, err
 	}
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "port" {
+			request.explicitPort = true
+		}
+	})
 	if flags.NArg() != 0 {
 		return request, fmt.Errorf("unexpected arguments to %s", request.mode)
 	}
