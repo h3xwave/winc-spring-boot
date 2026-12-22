@@ -81,12 +81,12 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if request.mode == "configurations" {
 		return p.listConfigurations(stdout)
 	}
+	if request.mode == "configuration-info" {
+		return p.showConfigurationOptions(request.configuration, stdout)
+	}
 	app, l, err := p.selectConfiguration(request.configuration, request.appID, request.activeFile)
 	if err != nil {
 		return err
-	}
-	if request.mode == "configuration-info" {
-		return showLaunchConfiguration(app, l, stdout)
 	}
 	if request.mode != "compile-reload" {
 		app.Env, err = app.runtimeEnv(p.Root)
@@ -177,7 +177,10 @@ func parseInvocation(args []string) (invocation, error) {
 		flags.StringVar(&request.jvmArgs, "jvm-args", "", "additional JVM options for this launch")
 	}
 	switch request.mode {
-	case "new-configuration", "copy-configuration", "default-configuration", "configuration-info",
+	case "configuration-info":
+		// Winc can submit an empty optional choice in a read-only dialog.
+		flags.StringVar(&request.configuration, "configuration", "", "show launch:<id>, app:<id> or workspace choices")
+	case "new-configuration", "copy-configuration", "default-configuration",
 		"run", "debug", "reuse", "compile-reload":
 		flags.Func("configuration", "select launch:<id> or app:<id>", func(value string) error {
 			if value == "" {

@@ -11,7 +11,10 @@ selection, and command-line `--app` behavior.
 - **Configure / 配置**: pick a saved configuration or an original application,
   then **Run / 启动** or **Debug / 调试**. Added JVM options apply to this launch
   only. **More options / 更多选项** summarizes the selection without displaying
-  JVM arguments, program arguments, or environment values.
+  JVM arguments, program arguments, or environment values. If the chooser
+  is blank, it labels a configured default (or the only app) or lists the
+  available choices. More options reads the saved project configuration and
+  does not save open files. Run and Debug still require a selection in the chooser.
 - **Edit configuration / 编辑配置** opens the existing project file in Winc.
   If it doesn't exist, it creates the normal discovered scaffold; it never
   replaces existing apps. To edit the options below, save the JSON and reopen

@@ -19,6 +19,7 @@ type manifestAction struct {
 	Where   any // Buttons have one location, menus can have several.
 	In      string
 	Output  any
+	Save    string
 	Shell   bool
 	When    struct {
 		ProjectFiles []string
@@ -205,6 +206,9 @@ func TestWincManifestCLIContract(t *testing.T) {
 				}
 			case "configuration-info":
 				want.activeFile, want.configuration = "", selection
+				if command.Save != "" {
+					t.Fatal("More options must not ask Winc to save project files")
+				}
 			case "new-configuration", "copy-configuration", "default-configuration":
 				want.activeFile, want.configuration = "", "launch:manager-source"
 				if mode == "new-configuration" || mode == "copy-configuration" {
