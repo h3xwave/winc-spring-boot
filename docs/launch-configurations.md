@@ -45,8 +45,8 @@ applications or the Maven settings section.
     {
       "id": "admin",
       "label": "Admin",
-      "module": "ruoyi-admin",
-      "mainClass": "com.highgo.tool.migration.RuoYiApplication",
+      "module": "admin-service",
+      "mainClass": "example.admin.AdminApplication",
       "args": []
     }
   ],
@@ -56,7 +56,7 @@ applications or the Maven settings section.
       "name": "Admin · 本地开发",
       "app": "admin",
       "javaHome": "../jdks/jdk-21",
-      "workingDirectory": "ruoyi-admin",
+      "workingDirectory": "admin-service",
       "jvmArgs": ["-Xmx1g", "-Dlabel=local development"],
       "args": ["--server.port=8081"],
       "springProfiles": ["local"],
