@@ -52,6 +52,8 @@ Use `"module": "."` for an application in the root module. Paths in the example 
 
 **Run** prefers the active main source, then its module and a matching default. Use **Choose application** to select explicitly. Without a configuration file, the launcher follows Maven modules, looks for Boot plugin `mainClass` or `start-class`, then scans `src/main/java` and `src/main/kotlin` for Spring Boot mains. Use explicit configuration for profile-only modules or nonstandard source layouts.
 
+The four plugin toolbar buttons appear left to right as **Run, Debug, Stop, Configure** when all fit. Winc owns the **More** (…) overflow menu and its position; it is not a fifth plugin button.
+
 Open **Configure** for the application picker, debug settings and DevTools compilation. The picker remembers the last choice per project. Launch inside the dialog to use that choice; direct toolbar actions still use the active file and project default. Fast restart is CLI-only.
 
 **Additional JVM options** apply only to Run or Debug from this dialog. Separate options with spaces and use ASCII single quotes around values containing spaces, e.g. `-Xmx1g -Dlabel='two words'`. Windows Cmd validation may reject double quotes, `%` and `!`; put those options in the app's `jvmArgs` array instead. Dialog options are appended to that array for one launch, not saved. Reopening the dialog starts with a blank field. Avoid passwords in command-line arguments.
