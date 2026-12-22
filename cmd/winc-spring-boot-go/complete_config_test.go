@@ -128,6 +128,34 @@ func TestCompleteConfigPreservesValuesAndRejectsDirtyEditor(t *testing.T) {
 	}
 }
 
+func TestCompleteOptionsPreservesCaseInsensitivelyDecodedValues(t *testing.T) {
+	raw := strings.NewReplacer(`"apps"`, `"Apps"`, `"jvmArgs"`, `"JVMArgs"`,
+		`"profiles"`, `"Profiles"`, `"args"`, `"Args"`).Replace(savedCompletionFixture)
+	after, changed, err := addAppOptionFields([]byte(raw))
+	if err != nil || !changed {
+		t.Fatalf("existing Apps key should be accepted: %v", err)
+	}
+	want := strings.Replace(raw, `"Args": null`, "\"Args\": null,\n\t\t\t\"jvmArgs\": null,\n\t\t\t\"profiles\": null", 1)
+	if string(after) != want {
+		t.Fatal("completion overwrote a runtime-recognized case variant")
+	}
+	var p project
+	if err := json.Unmarshal(after, &p); err != nil || p.Apps[0].JVMArgs == nil ||
+		p.Apps[0].Profiles[0] != "dev" || p.Apps[0].Args[0] != "one value" {
+		t.Fatalf("runtime no longer reads the original values: %v", err)
+	}
+}
+
+func TestCompleteOptionsRejectsDuplicateAppsKeys(t *testing.T) {
+	// A JSON decoder may reuse slice storage across duplicate fields, so do
+	// not assume inserting into one of two competing arrays is neutral.
+	raw := []byte(`{"apps":[{"id":"a","jvmArgs":["-Xmx1g"]}],"Apps":[{"id":"b"}]}`)
+	_, changed, err := addAppOptionFields(raw)
+	if err == nil || changed {
+		t.Fatal("ambiguous apps arrays should not be rewritten")
+	}
+}
+
 func TestCompletionInvalidDocumentLeavesOriginal(t *testing.T) {
 	root := t.TempDir()
 	sessionCache(t)

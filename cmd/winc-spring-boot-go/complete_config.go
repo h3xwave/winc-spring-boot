@@ -34,7 +34,10 @@ func addAppOptionFields(data []byte) ([]byte, bool, error) {
 		if err := project.Decode(&raw); err != nil {
 			return nil, false, err
 		}
-		if key == "apps" {
+		if str, ok := key.(string); ok && strings.EqualFold(str, "apps") {
+			if apps != nil {
+				return nil, false, errors.New("configuration contains more than one apps key; remove the duplicate before completing fields")
+			}
 			apps = raw
 			start = bomSize + int(project.InputOffset()) - len(apps)
 		}
@@ -56,7 +59,16 @@ func addAppOptionFields(data []byte) ([]byte, bool, error) {
 		}
 		var missing []string
 		for _, key := range launchOptionFields {
-			if _, exists := fields[key]; !exists {
+			// The runtime's struct decoder accepts case variants, so adding
+			// a second key would override rather than complete their value.
+			exists := false
+			for field := range fields {
+				if strings.EqualFold(field, key) {
+					exists = true
+					break
+				}
+			}
+			if !exists {
 				missing = append(missing, key)
 			}
 		}
