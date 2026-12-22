@@ -176,6 +176,39 @@ func (p project) nextLaunchID(name string) string {
 	}
 }
 
+// More options is read-only. An explicit selection stays authoritative,
+// including a stale selection (which is reported instead of guessed).
+func (p project) showConfigurationOptions(choice string, out io.Writer) error {
+	var note string
+	if choice == "" {
+		switch {
+		case p.DefaultLaunch != "" || p.DefaultApp != "":
+			note = "No selection; showing the workspace default."
+		case len(p.Apps) == 1:
+			note = "No selection; showing the only application's base options."
+		default:
+			if _, err := fmt.Fprintln(out, "No launch configuration selected. Available choices:"); err != nil {
+				return err
+			}
+			if err := p.listConfigurations(out); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintln(out, "Choose an application or launch configuration in Configure to see its options, or open Edit configuration.")
+			return err
+		}
+	}
+	a, l, err := p.selectConfiguration(choice, "", "")
+	if err != nil {
+		return err
+	}
+	if note != "" {
+		if _, err := fmt.Fprintln(out, note); err != nil {
+			return err
+		}
+	}
+	return showLaunchConfiguration(a, l, out)
+}
+
 func showLaunchConfiguration(a app, l launchConfiguration, out io.Writer) error {
 	name, build, policy := l.Name, l.BeforeLaunch, l.InstancePolicy
 	if name == "" {
@@ -189,9 +222,10 @@ func showLaunchConfiguration(a app, l launchConfiguration, out io.Writer) error 
 	}
 	fmt.Fprintf(out, "%s\nApp: %s (%s)\nMain: %s\nJDK: %s\nWorking directory: %s\n", name, a.Label, a.Module,
 		a.MainClass, launchOption(a.JavaHome, "JAVA_HOME / PATH"), launchOption(a.WorkingDirectory, "build default"))
-	fmt.Fprintf(out, "VM options: %d\nProgram arguments: %d\nRuntime environment overrides: %d\nEnvironment file: %s\n",
-		len(a.JVMArgs), len(a.Args), len(a.Env), launchOption(a.EnvFile, "none"))
-	fmt.Fprintf(out, "Spring profiles: %s\nMaven profiles: %s\n", strings.Join(a.Profiles, ", "), strings.Join(a.MavenProfiles, ", "))
+	fmt.Fprintf(out, "JVM options: %s\nProgram arguments: %s\nRuntime environment overrides: %d\nEnvironment file: %s\n",
+		configuredCount(len(a.JVMArgs)), configuredCount(len(a.Args)), len(a.Env), launchOption(a.EnvFile, "none"))
+	fmt.Fprintf(out, "Spring active profiles (configured): %s\nMaven profiles: %s\n",
+		launchOption(strings.Join(a.Profiles, ", "), "not set"), launchOption(strings.Join(a.MavenProfiles, ", "), "not set"))
 	if a.DebugPort != 0 {
 		fmt.Fprintf(out, "JDWP: 127.0.0.1:%d\n", a.DebugPort)
 	} else {
@@ -204,6 +238,13 @@ func showLaunchConfiguration(a app, l launchConfiguration, out io.Writer) error 
 	}
 	_, err := fmt.Fprintf(out, "Before launch: %s\nInstance policy: %s\n", build, policy)
 	return err
+}
+
+func configuredCount(n int) string {
+	if n == 0 {
+		return "not set"
+	}
+	return fmt.Sprintf("%d configured", n)
 }
 
 func launchOption(value, fallback string) string {
