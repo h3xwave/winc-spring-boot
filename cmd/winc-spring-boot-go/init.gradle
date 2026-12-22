@@ -8,6 +8,7 @@ def request = new JsonSlurper().parseText(System.getenv('WINC_GRADLE_JSON'))
 def app = request.App
 def root = new File(request.Root).canonicalFile
 def module = new File(root, app.module).canonicalFile
+def optionsFile = new File(initscript.sourceFile.parentFile, 'app-env.json')
 def compileOnly = request.Mode == 'compile-reload'
 
 gradle.projectsLoaded { build ->
@@ -24,6 +25,8 @@ gradle.projectsLoaded { build ->
         if (compileOnly) return
         if (!(task instanceof JavaExec)) throw new GradleException("${task.path} must be a JavaExec task")
         task.mainClass.set(app.mainClass)
+        if (app.javaHome) task.executable(new File(app.javaHome, System.getProperty('os.name').toLowerCase(Locale.ROOT).startsWith('windows') ? 'bin/java.exe' : 'bin/java'))
+        if (optionsFile.exists()) task.environment(new JsonSlurper().parse(optionsFile))
         if (app.workingDirectory) task.workingDir(app.workingDirectory)
         if (app.jvmArgs) task.jvmArgs(app.jvmArgs)
         if (app.args != null) task.setArgs(app.args)
