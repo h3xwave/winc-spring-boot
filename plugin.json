@@ -24,6 +24,11 @@
     {
       "kind": "process",
       "command": "winc-spring-boot-go",
+      "args": ["sessions"]
+    },
+    {
+      "kind": "process",
+      "command": "winc-spring-boot-go",
       "args": [
         "run"
       ]
@@ -58,7 +63,22 @@
         "type": "text",
         "required": false,
         "remember": false,
-        "placeholder": "-Xms256m -Xmx1g -Dfile.encoding=UTF-8"
+        "placeholder": "-Xmx1g -Dlabel='two words'"
+      },
+      {
+        "key": "session",
+        "title": "%input.session%",
+        "type": "choice",
+        "required": true,
+        "remember": false,
+        "discover": {
+          "command": {
+            "shell": false,
+            "command": "winc-spring-boot-go",
+            "args": ["sessions", "--root", "${project:root}"],
+            "cwd": "${project:root}"
+          }
+        }
       },
       {
         "key": "app",
@@ -122,7 +142,8 @@
           "${input:app}"
         ],
         "cwd": "${project:root}",
-        "in": "terminal",
+        "in": "background",
+        "output": "notify",
         "save": "all",
         "when": {
           "projectFiles": [
@@ -180,28 +201,9 @@
           "--suspend=${setting:debugSuspend}"
         ],
         "cwd": "${project:root}",
-        "in": "terminal",
-        "save": "all",
-        "when": {
-          "projectFiles": [
-            ".winc/spring-boot-go.json",
-            "pom.xml",
-            "build.gradle",
-            "build.gradle.kts",
-            "settings.gradle",
-            "settings.gradle.kts"
-          ]
-        }
-      },
-      {
-        "id": "stop",
-        "title": "%command.stop%",
-        "shell": false,
-        "command": "winc-spring-boot-go",
-        "args": ["stop", "--root", "${project:root}"],
-        "cwd": "${project:root}",
         "in": "background",
         "output": "notify",
+        "save": "all",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -218,7 +220,7 @@
         "title": "%command.stop%",
         "shell": false,
         "command": "winc-spring-boot-go",
-        "args": ["stop", "--root", "${project:root}", "--app", "${input:app}"],
+        "args": ["stop", "--root", "${project:root}", "--session=${input:session}"],
         "cwd": "${project:root}",
         "in": "background",
         "output": "notify",
@@ -309,12 +311,21 @@
               "command": "h3xwave.spring-boot-go.debug-selected"
             },
             {
-              "title": "%toolbar.stop%",
-              "command": "h3xwave.spring-boot-go.stop-selected"
-            },
-            {
               "title": "%command.compile%",
               "command": "h3xwave.spring-boot-go.compile-reload-selected"
+            }
+          ]
+        }
+      },
+      {
+        "id": "stop",
+        "title": "%command.stop%",
+        "fields": ["session"],
+        "footer": {
+          "right": [
+            {
+              "title": "%toolbar.stop%",
+              "command": "h3xwave.spring-boot-go.stop-selected"
             }
           ]
         }
@@ -370,7 +381,7 @@
         }
       },
       {
-        "command": "h3xwave.spring-boot-go.stop",
+        "command": "dialog:h3xwave.spring-boot-go.stop",
         "where": "toolbar",
         "title": "%toolbar.stop%",
         "icon": "winc:stop",

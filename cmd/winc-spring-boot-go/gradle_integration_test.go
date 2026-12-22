@@ -77,7 +77,7 @@ public class App {
             + "|" + System.getenv("SPRING_PROFILES_ACTIVE") + "|" + System.getProperty("marker")
             + "|" + String.join("|", args));
         if (System.getProperty("probe.port") != null) {
-            if (!"from dialog".equals(System.getProperty("winc.dialog"))) throw new AssertionError("dialog JVM options lost");
+            if (!"two words".equals(System.getProperty("label"))) throw new AssertionError("dialog JVM options lost");
             try (var socket = new java.net.Socket("127.0.0.1", Integer.getInteger("probe.port"))) {
                 socket.setSoTimeout(30000);
                 socket.getInputStream().read();
@@ -176,7 +176,7 @@ public class App {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- runCLI(ctx, []string{"run", "--managed", "--root", root, "--app", a.ID, `--jvm-args=-Dwinc.dialog="from dialog"`}, os.Stdout, os.Stderr)
+		done <- runCLI(ctx, []string{"run", "--managed", "--root", root, "--app", a.ID, `--jvm-args=-Dlabel='two words'`}, os.Stdout, os.Stderr)
 		probe.Close()
 	}()
 	conn, err := probe.Accept()

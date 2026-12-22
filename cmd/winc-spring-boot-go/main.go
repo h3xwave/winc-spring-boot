@@ -35,9 +35,12 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
+	if request.mode == "sessions" {
+		return listSessions(request.root, stdout)
+	}
 	if request.mode == "stop" {
 		// Stopping must work even when the build or the configuration is broken.
-		return stopSession(ctx, request.root, request.appID, stdout)
+		return stopSession(ctx, request.root, request.appID, request.session, stdout)
 	}
 	p, err := readProject(request.root)
 	if err != nil {
@@ -83,6 +86,7 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 type invocation struct {
 	mode, root, activeFile, appID string
 	jvmArgs                       string
+	session                       string
 	port                          int
 	suspend                       bool
 	managed                       bool
@@ -92,7 +96,7 @@ type invocation struct {
 // launcher. It does not read a project or start a process.
 func parseInvocation(args []string) (invocation, error) {
 	var request invocation
-	modes := []string{"discover", "run", "reuse", "debug", "stop", "compile-reload"}
+	modes := []string{"discover", "sessions", "run", "reuse", "debug", "stop", "compile-reload"}
 	if len(args) == 0 || !slices.Contains(modes, args[0]) {
 		return request, fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
 	}
@@ -108,17 +112,28 @@ func parseInvocation(args []string) (invocation, error) {
 		flags.BoolVar(&request.managed, "managed", false, "restart this application's Winc session if already running")
 		flags.StringVar(&request.jvmArgs, "jvm-args", "", "additional JVM options for this launch")
 	}
-	if request.mode != "discover" && request.mode != "stop" {
-		flags.StringVar(&request.activeFile, "file", "", "active source file")
-	}
-	if request.mode != "discover" {
+	if request.mode != "discover" && request.mode != "sessions" {
 		flags.StringVar(&request.appID, "app", "", "explicit application id")
+		if request.mode == "stop" {
+			flags.Func("session", "running instance from sessions", func(value string) error {
+				if value == "" {
+					return errors.New("select a running application")
+				}
+				request.session = value
+				return nil
+			})
+		} else {
+			flags.StringVar(&request.activeFile, "file", "", "active source file")
+		}
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return request, err
 	}
 	if flags.NArg() != 0 {
 		return request, fmt.Errorf("unexpected arguments to %s", request.mode)
+	}
+	if request.session != "" && request.appID != "" {
+		return request, errors.New("choose either --session or --app")
 	}
 	return request, nil
 }

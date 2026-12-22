@@ -53,8 +53,31 @@ func TestSessionControls(t *testing.T) {
 	first := start(root, "a")
 	second := start(root, "b")
 	independent := start(other, "a")
-	if err := stopSession(ctx, root, "", io.Discard); err == nil || !strings.Contains(err.Error(), "multiple") {
+	if err := stopSession(ctx, root, "", "", io.Discard); err == nil || !strings.Contains(err.Error(), "multiple") {
 		t.Fatalf("ambiguous stop: %v", err)
+	}
+	list := func() map[string]string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runCLI(ctx, []string{"sessions", "--root", root}, &out, &out); err != nil {
+			t.Fatal(err)
+		}
+		result := make(map[string]string)
+		for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+			if line == "" {
+				continue
+			}
+			token, id, ok := strings.Cut(line, "\t")
+			if !ok || token == "" || id == "" {
+				t.Fatalf("bad picker row: %q", line)
+			}
+			result[id] = token
+		}
+		return result
+	}
+	old := list()
+	if len(old) != 2 || old["a"] == "" || old["b"] == "" {
+		t.Fatal(old)
 	}
 	replacement := start(root, "a")
 	if err := <-first; err != nil {
@@ -69,9 +92,22 @@ func TestSessionControls(t *testing.T) {
 	}
 	// An invalid project must not make a running service impossible to stop.
 	entryFile(t, root, configFile, "invalid")
-	stop(root, "--app", "b")
+	current := list()
+	if current["a"] == old["a"] || current["b"] != old["b"] {
+		t.Fatalf("unexpected sessions %v", current)
+	}
+	if out := stop(root, "--session="+old["a"]); !strings.Contains(out, "No matching") {
+		t.Fatal(out)
+	}
+	stop(root, "--session="+current["b"])
 	if err := <-second; err != nil {
 		t.Fatal(err)
+	}
+	if err := runCLI(ctx, []string{"stop", "--root", root, "--session="}, io.Discard, io.Discard); err == nil {
+		t.Fatal("empty selection stopped the only app")
+	}
+	if sessions := list(); len(sessions) != 1 || sessions["a"] != current["a"] {
+		t.Fatal(sessions)
 	}
 	stop(root)
 	if err := <-replacement; err != nil {
@@ -79,6 +115,9 @@ func TestSessionControls(t *testing.T) {
 	}
 	if out := stop(root); !strings.Contains(out, "No matching") {
 		t.Fatal(out)
+	}
+	if sessions := list(); len(sessions) != 0 {
+		t.Fatal(sessions)
 	}
 	stop(other)
 	if err := <-independent; err != nil {
