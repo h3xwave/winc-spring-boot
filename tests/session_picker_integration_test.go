@@ -60,7 +60,7 @@ func TestSessionPicker(t *testing.T) {
 	root := filepath.Join(base, "two apps")
 	binary := os.Getenv("WINC_TEST_BINARY")
 	if binary == "" {
-		binary = filepath.Join(base, "winc-spring-boot-go")
+		binary = filepath.Join(base, "bin", "winc-spring-boot-go")
 		if runtime.GOOS == "windows" {
 			binary += ".exe"
 		}
