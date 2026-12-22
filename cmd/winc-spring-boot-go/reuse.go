@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -285,19 +286,7 @@ func (c *reuseCache) beforeCompile(a app, roots ...string) error {
 			}
 		}
 	}
-	standard := filepath.Join(module, "src", "main")
-	c.roots = []string{standard}
-	for _, dir := range roots {
-		if dir == "" {
-			continue
-		}
-		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-			dir = resolved
-		}
-		if !within(standard, dir) {
-			c.roots = append(c.roots, filepath.Clean(dir))
-		}
-	}
+	c.roots = c.projectRoots(a, roots)
 	for _, dir := range c.roots {
 		digest, err := c.sourceDigest(dir, true)
 		if err != nil {
@@ -305,6 +294,41 @@ func (c *reuseCache) beforeCompile(a app, roots ...string) error {
 		}
 		c.before[dir] = digest
 	}
+	return nil
+}
+
+func (c reuseCache) projectRoots(a app, roots []string) []string {
+	standard := filepath.Join(c.root, a.Module, "src", "main")
+	selected := []string{standard}
+	for _, dir := range roots {
+		if dir == "" {
+			continue
+		}
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+		}
+		if dir = filepath.Clean(dir); !within(standard, dir) && !slices.Contains(selected, dir) {
+			selected = append(selected, dir)
+		}
+	}
+	return selected
+}
+
+// An effective layout change can make the old snapshot incomplete. Normal
+// launch uses the new model, but a subsequent Reuse must not read the old
+// private classpath receipt. Project output and resource receipts are untouched.
+func (c *reuseCache) confirmModelRoots(a app, roots []string) error {
+	actual := c.projectRoots(a, roots)
+	for _, dir := range actual {
+		if !slices.Contains(c.roots, dir) {
+			err := os.Remove(c.file)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("effective Maven input roots changed; invalidate quick-run cache: %w", err)
+			}
+			return errors.New("effective Maven input roots changed; run again to refresh the quick-run cache")
+		}
+	}
+	c.roots = actual
 	return nil
 }
 
@@ -417,23 +441,40 @@ func (c reuseCache) checksum(payload string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.inputs+payload)))
 }
 
-func (c reuseCache) load(a app) (string, error) {
+type reuseRecord struct {
+	roots     []string
+	cp, stamp string
+}
+
+func (c reuseCache) readBuildRecord() (reuseRecord, error) {
+	var record reuseRecord
 	if c.activationUnsupported {
-		return "", errors.New("cannot verify Maven profile activation")
+		return record, errors.New("cannot verify Maven profile activation")
 	}
 	if st, err := os.Lstat(c.file); err != nil || !st.Mode().IsRegular() || st.Size() > 16<<20 {
-		return "", errors.New("missing or invalid classpath cache")
+		return record, errors.New("missing or invalid classpath cache")
 	}
 	b, err := os.ReadFile(c.file)
 	if err != nil {
-		return "", err
+		return record, err
 	}
 	check, payload, ok := strings.Cut(string(b), "\n")
 	want, rest, found := strings.Cut(payload, "\n")
 	encoded, cp, split := strings.Cut(rest, "\n")
-	if !ok || !found || !split || check != c.checksum(payload) || json.Unmarshal([]byte(encoded), &c.roots) != nil || len(c.roots) == 0 {
-		return "", errors.New("stale or damaged classpath cache")
+	if !ok || !found || !split || check != c.checksum(payload) || json.Unmarshal([]byte(encoded), &record.roots) != nil || len(record.roots) == 0 {
+		return record, errors.New("stale or damaged classpath cache")
 	}
+	record.cp, record.stamp = cp, want
+	return record, nil
+}
+
+func (c reuseCache) load(a app) (string, error) {
+	record, err := c.readBuildRecord()
+	if err != nil {
+		return "", err
+	}
+	c.roots = record.roots
+	cp, want := record.cp, record.stamp
 	records, err := c.readResources()
 	if err != nil {
 		return "", err

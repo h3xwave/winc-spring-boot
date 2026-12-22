@@ -60,7 +60,7 @@ Maven 编译项目并导出运行时类路径。只追加启动模块有效 POM 
 
 Maven/javac 打印的文件、行列、诊断信息已接入 Winc 的终端链接/问题面板。普通 JVM 堆栈中的 `App.java:12` 不含模块信息，不猜测同名文件。
 
-普通启动在相同 Reactor 根目录、相同 Maven Profiles 下查询所选模块有效模型并编译。模型还决定源码目录、资源规则和 system 依赖，并非只取输出路径。Winc 所在环境设置 `WINC_MAVEN_TIMINGS=1` 后，普通启动/调试会分别打印模型查询和编译/导出类路径的耗时。各模块的临时 classpath 导出文件在应用启动前就删除，失败路径也会清理。
+普通启动和调试每次都走 Reactor 编译并解析类路径。使用已安装的 Maven 3.9，且能用上一次记录核对编译前的输入目录时，这一次 Maven 同时读取所选模块的有效模型。Profiles、源码与资源规则、system 依赖都取自本次构建，不会用旧模型或旧 JAR 代替。首次或无法核实输入的启动、Maven Wrapper、`mvnd`、显式更换 Help 插件或已有 Maven 核心扩展仍分两次。发现未经快照的有效目录时，不签发旧的快速重跑记录。在 Winc 环境设置 `WINC_MAVEN_TIMINGS=1`，可显示 Maven 调用次数和合并或分段耗时。临时类路径文件会在应用启动前删除，构建失败也会清理。
 
 默认仍优先项目 Maven Wrapper，其次本机 Maven。可选装 Apache Maven Daemon 原生客户端，将 `mvnd`（Windows 为 `mvnd.exe`）放进 PATH，并在启动 Winc 前设置 `WINC_MAVEN_RUNNER=mvnd`。显式选择会替代 Wrapper；找不到 mvnd 会报错，不回退。Maven Daemon 是构建服务，不是停止列表中的应用。用实际工程分别测冷/热启动，不承诺固定加速。
 

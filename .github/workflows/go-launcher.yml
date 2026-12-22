@@ -16,6 +16,7 @@ on:
       - 'README*.md'
       - 'tests/**'
       - 'scripts/**'
+      - 'tools/maven-model-spy/**'
       - 'docs/**'
   workflow_dispatch:
 
@@ -91,6 +92,12 @@ jobs:
           mvn --version
           go vet -tags=integration ./...
           go test ./...
+      - name: Verify the embedded Maven observer from source
+        if: runner.os == 'Linux'
+        run: |
+          mvn_home="$(dirname "$(dirname "$(readlink -f "$(command -v mvn)")")")"
+          python3 tools/maven-model-spy/build.py "$mvn_home"
+          git diff --exit-code -- cmd/winc-spring-boot-go/maven_model_spy.jar
       - name: Verify mixed Java and Kotlin main classes on a case-sensitive filesystem
         if: runner.os == 'Linux'
         run: go test -v -tags=integration -count=1 -timeout 10m -run '^TestMixedMavenMain$' ./cmd/...
