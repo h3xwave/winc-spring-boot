@@ -195,7 +195,7 @@ func (m maven) command(ctx context.Context, args ...string) error {
 	}
 	cmd.Dir, cmd.Stdout, cmd.Stderr = m.root, m.stdout, m.stderr
 	cmd.Stdin, cmd.Env = os.Stdin, env
-	err := cmd.Run()
+	err := runProcess(ctx, cmd)
 	if err != nil && m.wrapper != "" {
 		return fmt.Errorf("%s: %w", m.wrapper, err)
 	}
@@ -441,7 +441,7 @@ func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, std
 	cmd := exec.CommandContext(ctx, t.java, argv...)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = runDir, env, stdout, stderr
 	cmd.Stdin = os.Stdin
-	if err := cmd.Run(); err != nil {
+	if err := runProcess(ctx, cmd); err != nil {
 		return fmt.Errorf("Java application exited: %w", err)
 	}
 	return nil

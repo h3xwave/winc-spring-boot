@@ -127,6 +127,10 @@ func gradleLaunch(ctx context.Context, root string, a app, mode string, stdout, 
 
 	// The init script selects an exact task path from the configured build.
 	args := []string{"--no-configuration-cache", "--no-configure-on-demand", "--init-script", script}
+	if isManaged(ctx) {
+		// Do not run a managed application in a shared Gradle daemon.
+		args = append([]string{"--no-daemon"}, args...)
+	}
 	env := append(os.Environ(), "WINC_GRADLE_JSON="+string(request))
 	if runtime.GOOS == "windows" {
 		for _, path := range []string{root, bin, script} {
@@ -148,7 +152,7 @@ func gradleLaunch(ctx context.Context, root string, a app, mode string, stdout, 
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = root, env, os.Stdin, stdout, stderr
-	if err := cmd.Run(); err != nil {
+	if err := runProcess(ctx, cmd); err != nil {
 		return fmt.Errorf("Gradle %s for %q failed: %w", mode, a.ID, err)
 	}
 	return nil

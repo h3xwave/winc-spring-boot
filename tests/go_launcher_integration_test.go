@@ -4,11 +4,13 @@ package tests
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -126,6 +128,7 @@ func TestGoLauncher(t *testing.T) {
 	if !bytes.Equal(installedMarker(t, installed), old) {
 		t.Fatal("launch overwrote the installed OLD JAR")
 	}
+	t.Run("managed restart and stop", func(t *testing.T) { checkManagedRestart(t, root, binary) })
 	reused := run(t, root, binary, "reuse", "--root", root, "--app", "app")
 	if !strings.Contains(reused, "WINC_TEST_VERSION=NEW") || strings.Contains(reused, "[INFO] BUILD SUCCESS") {
 		t.Fatalf("expected reuse without Maven: %s", reused)
@@ -265,6 +268,68 @@ func TestGoLauncher(t *testing.T) {
 		t.Fatalf("reuse did not use the rebuilt classpath: %s", out)
 	}
 
+}
+
+func checkManagedRestart(t *testing.T, root, binary string) {
+	// CLI-only check: integrated terminal reuse is controlled by Winc.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	defer func() { _ = exec.Command(binary, "stop", "--root", root, "--app", "app").Run() }()
+	start := func(mode string, extra ...string) *exec.Cmd {
+		t.Helper()
+		args := append([]string{mode, "--managed", "--root", root, "--app", "app"}, extra...)
+		cmd := exec.CommandContext(ctx, binary, args...)
+		cmd.Env = append(os.Environ(), "WINC_TEST_MANAGED=1")
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { stdin.Close() })
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Stderr = os.Stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		scanner := bufio.NewScanner(stdout)
+		var log strings.Builder
+		for scanner.Scan() {
+			line := scanner.Text()
+			if line == "WINC_MANAGED_READY" {
+				if mode == "debug" && !strings.Contains(log.String(), "Listening for transport dt_socket") {
+					t.Fatal("missing JDWP on managed debug")
+				}
+				return cmd
+			}
+			log.WriteString(line + "\n")
+		}
+		t.Fatalf("%s failed: %v, %v\n%s", mode, scanner.Err(), cmd.Wait(), log.String())
+		return nil
+	}
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+	first := start("debug", fmt.Sprintf("--port=%d", port))
+	second := start("debug", fmt.Sprintf("--port=%d", port))
+	if err := first.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if out := run(t, root, binary, "stop", "--root", root); !strings.Contains(out, "Spring Boot stopped") {
+		t.Fatal(out)
+	}
+	if err := second.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	listener, err = net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+	if err != nil {
+		t.Fatalf("JDWP port still in use: %v", err)
+	}
+	listener.Close()
 }
 
 func run(t *testing.T, dir, program string, args ...string) string {
@@ -435,6 +500,10 @@ public class App {
             System.out.println("WINC_TEST_PROFILES=" + String.join(",", ctx.getEnvironment().getActiveProfiles()));
             System.out.println("WINC_TEST_JVM=" + System.getProperty("winc.test.jvm"));
             System.out.println("WINC_TEST_ARGS=" + String.join("|", args));
+            if ("1".equals(System.getenv("WINC_TEST_MANAGED"))) {
+                System.out.println("WINC_MANAGED_READY");
+                System.in.read();
+            }
         }
     }
 }`)
