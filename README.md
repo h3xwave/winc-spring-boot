@@ -26,6 +26,8 @@ Maintainers: read the [Windows release acceptance checklist](docs/windows-accept
 
 ## Configure an application
 
+For saved runs of the same main class, see [Named launch configurations](docs/launch-configurations.md).
+
 For custom settings, create `.winc/spring-boot-go.json` in the workspace root. This file replaces discovery. Its `version` field identifies the configuration format. Replace the module, class, paths and arguments for your project:
 
 ```json
@@ -50,9 +52,9 @@ For custom settings, create `.winc/spring-boot-go.json` in the workspace root. T
 
 Use `"module": "."` for an application in the root module. Paths in the example are relative to the workspace root. Use one JSON array element per JVM or application argument. Save edits before invoking a build.
 
-**Run** prefers the active main source, then its module and a matching default. Use **Choose application** to select explicitly. Without a configuration file, the launcher follows Maven modules, looks for Boot plugin `mainClass` or `start-class`, then scans `src/main/java` and `src/main/kotlin` for Spring Boot mains. Use explicit configuration for profile-only modules or nonstandard source layouts.
+**Run** prefers the active main source, then its module and a matching default. Open **Configure** to choose a named configuration or application explicitly. Without a configuration file, the launcher follows Maven modules, looks for Boot plugin `mainClass` or `start-class`, then scans `src/main/java` and `src/main/kotlin` for Spring Boot mains. Use explicit configuration for profile-only modules or nonstandard source layouts.
 
-Open **Configure** for the application picker, debug settings and DevTools compilation. The picker remembers the last choice per project. Launch inside the dialog to use that choice; direct toolbar actions still use the active file and project default. Fast restart is CLI-only.
+Open **Configure** for the chooser, one-time JVM options, and DevTools compilation. The picker remembers the last choice per project. Launch inside the dialog to use it; direct toolbar actions still prefer the active file and project default. A Maven configuration can opt into validated fast restart with `beforeLaunch: "reuse"`. Global JDWP settings are fallbacks to saved per-configuration values.
 
 **Additional JVM options** apply only to Run or Debug from this dialog. Separate options with spaces and use ASCII single quotes around values containing spaces, e.g. `-Xmx1g -Dlabel='two words'`. Windows Cmd validation may reject double quotes, `%` and `!`; put those options in the app's `jvmArgs` array instead. Dialog options are appended to that array for one launch, not saved. Reopening the dialog starts with a blank field. Avoid passwords in command-line arguments.
 

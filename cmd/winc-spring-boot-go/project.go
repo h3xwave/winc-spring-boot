@@ -15,13 +15,15 @@ import (
 const configFile = ".winc/spring-boot-go.json"
 
 type project struct {
-	Root       string         `json:"-"`
-	Gradle     bool           `json:"-"`
-	Version    int            `json:"version"`
-	DefaultApp string         `json:"defaultApp,omitempty"`
-	JavaHome   string         `json:"javaHome,omitempty"`
-	Maven      *mavenSettings `json:"maven,omitempty"`
-	Apps       []app          `json:"apps"`
+	Root          string                `json:"-"`
+	Gradle        bool                  `json:"-"`
+	Version       int                   `json:"version"`
+	DefaultApp    string                `json:"defaultApp,omitempty"`
+	JavaHome      string                `json:"javaHome,omitempty"`
+	Maven         *mavenSettings        `json:"maven,omitempty"`
+	Apps          []app                 `json:"apps"`
+	Launches      []launchConfiguration `json:"launchConfigurations,omitempty"`
+	DefaultLaunch string                `json:"defaultLaunch,omitempty"`
 }
 
 type app struct {
@@ -126,25 +128,14 @@ func readProject(root string) (*project, error) {
 		if !filepath.IsLocal(a.Module) {
 			return nil, fmt.Errorf("app %q module must be relative to the workspace", a.ID)
 		}
-		for _, profile := range a.MavenProfiles {
-			if profile == "" || strings.ContainsAny(profile, ", \t\r\n\x00") {
-				return nil, fmt.Errorf("app %q requires one Maven profile per item", a.ID)
-			}
-		}
 		if a.JavaHome == "" {
 			a.JavaHome = p.JavaHome
 		}
 		if a.JavaHome != "" && !filepath.IsAbs(a.JavaHome) {
 			a.JavaHome = filepath.Join(root, a.JavaHome)
 		}
-		if a.DebugPort != 0 && (a.DebugPort < 1024 || a.DebugPort > 65535) {
-			return nil, fmt.Errorf("app %q debugPort must be between 1024 and 65535", a.ID)
-		}
-		if err := validateAppEnv(a.Env); err != nil {
-			return nil, fmt.Errorf("app %q: %w", a.ID, err)
-		}
-		if a.EnvFile != "" && !filepath.IsLocal(filepath.FromSlash(a.EnvFile)) {
-			return nil, fmt.Errorf("app %q envFile must be relative to the workspace", a.ID)
+		if err := validateAppOptions(*a); err != nil {
+			return nil, err
 		}
 		a.maven = p.Maven
 		seen[a.ID] = true
@@ -152,7 +143,28 @@ func readProject(root string) (*project, error) {
 	if p.DefaultApp != "" && !seen[p.DefaultApp] {
 		return nil, fmt.Errorf("defaultApp %q is not in apps", p.DefaultApp)
 	}
+	if err := p.validateLaunches(); err != nil {
+		return nil, err
+	}
 	return p, nil
+}
+
+func validateAppOptions(a app) error {
+	for _, profile := range a.MavenProfiles {
+		if profile == "" || strings.ContainsAny(profile, ", \t\r\n\x00") {
+			return fmt.Errorf("app %q requires one Maven profile per item", a.ID)
+		}
+	}
+	if a.DebugPort != 0 && (a.DebugPort < 1024 || a.DebugPort > 65535) {
+		return fmt.Errorf("app %q debugPort must be between 1024 and 65535", a.ID)
+	}
+	if err := validateAppEnv(a.Env); err != nil {
+		return fmt.Errorf("app %q: %w", a.ID, err)
+	}
+	if a.EnvFile != "" && !filepath.IsLocal(filepath.FromSlash(a.EnvFile)) {
+		return fmt.Errorf("app %q envFile must be relative to the workspace", a.ID)
+	}
+	return nil
 }
 
 func (p project) selectApp(id string, file string) (app, error) {

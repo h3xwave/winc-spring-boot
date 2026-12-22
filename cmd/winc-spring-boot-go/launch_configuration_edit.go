@@ -1,0 +1,214 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+func ensureLaunchConfig(root string) error {
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(root, filepath.FromSlash(configFile))
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		if err := initConfig(root, io.Discard); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	_, _, err = editableLaunchConfig(root)
+	return err
+}
+
+func editableLaunchConfig(root string) (string, os.FileInfo, error) {
+	path := filepath.Join(root, filepath.FromSlash(configFile))
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", nil, err
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", nil, err
+	}
+	realDir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return "", nil, err
+	}
+	if !info.Mode().IsRegular() || !within(realRoot, realDir) {
+		return "", nil, fmt.Errorf("%s must be a regular file inside the workspace", configFile)
+	}
+	return filepath.Join(realDir, filepath.Base(path)), info, nil
+}
+
+// Keep the project JSON as the only source of truth. During CLI mutations hold
+// the shared workspace gate, and recheck that on-disk editor changes haven't
+// invalidated the snapshot before replacing it.
+func changeLaunchConfig(r invocation, out io.Writer) error {
+	if r.configuration == "" {
+		return errors.New("select a source application or launch configuration")
+	}
+	if r.mode == "default-configuration" && !strings.HasPrefix(r.configuration, choiceLaunch) {
+		return errors.New("choose a named launch configuration as the default")
+	}
+	name := strings.TrimSpace(r.name)
+	if r.mode != "default-configuration" && (name == "" || strings.ContainsAny(name, "\t\r\n\x00")) {
+		return errors.New("enter a single-line launch configuration name")
+	}
+	_, gate, err := sessionGate(r.root)
+	if err != nil {
+		return err
+	}
+	defer gate.Close()
+	if err := ensureLaunchConfig(r.root); err != nil {
+		return err
+	}
+	path, info, err := editableLaunchConfig(r.root)
+	if err != nil {
+		return err
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	p, err := readProject(r.root)
+	if err != nil {
+		return err
+	}
+	a, l, err := p.selectConfiguration(r.configuration, "", "")
+	if err != nil {
+		return err
+	}
+	var result string
+	switch r.mode {
+	case "new-configuration", "copy-configuration":
+		if r.mode == "new-configuration" {
+			l = launchConfiguration{}
+		}
+		if r.mode == "copy-configuration" && l.ID == "" {
+			return errors.New("choose a named launch configuration to copy; use New for an application")
+		}
+		l.ID, l.Name, l.App = p.nextLaunchID(name), name, a.ID
+		p.Launches = append(p.Launches, l)
+		result = fmt.Sprintf("Created launch configuration %s [%s]", l.Name, l.ID)
+	case "default-configuration":
+		p.DefaultLaunch = l.ID
+		result = fmt.Sprintf("Default launch configuration: %s [%s]", l.Name, l.ID)
+	}
+	if err := p.validateLaunches(); err != nil {
+		return err
+	}
+	// Do not re-serialize normalized app defaults or absolute workstation
+	// paths; only replace the two fields this operation actually changes.
+	var disk map[string]json.RawMessage
+	bom := []byte{0xef, 0xbb, 0xbf}
+	if err := json.Unmarshal(bytes.TrimPrefix(old, bom), &disk); err != nil {
+		return err
+	}
+	if r.mode == "default-configuration" {
+		disk["defaultLaunch"], err = json.Marshal(p.DefaultLaunch)
+	} else {
+		disk["launchConfigurations"], err = json.Marshal(p.Launches)
+	}
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(disk, "", "  ")
+	if err != nil {
+		return err
+	}
+	if bytes.HasPrefix(old, bom) {
+		data = append(bom, data...)
+	}
+	if err := replaceLaunchConfig(path, info, old, append(data, '\n')); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, result)
+	return err
+}
+
+func replaceLaunchConfig(path string, original os.FileInfo, old, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".launch-config-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err := f.Chmod(original.Mode().Perm()); err != nil {
+		f.Close()
+		return err
+	}
+	_, err = f.Write(data)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !os.SameFile(original, info) {
+		return errors.New("launch configuration changed while editing; reload it and try again")
+	}
+	onDisk, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(old, onDisk) {
+		return errors.New("launch configuration changed while editing; reload it and try again")
+	}
+	return os.Rename(f.Name(), path)
+}
+
+var launchSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+func (p project) nextLaunchID(name string) string {
+	base := strings.Trim(launchSlug.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if base == "" {
+		base = "launch"
+	}
+	id := base
+	for n := 2; ; n++ {
+		if _, ok := p.findLaunch(id); !ok {
+			return id
+		}
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+}
+
+func showLaunchConfiguration(a app, l launchConfiguration, out io.Writer) error {
+	name, build, policy := l.Name, l.BeforeLaunch, l.InstancePolicy
+	if name == "" {
+		name = a.Label
+	}
+	if build == "" {
+		build = "build"
+	}
+	if policy == "" {
+		policy = "restart"
+	}
+	fmt.Fprintf(out, "%s\nApp: %s (%s)\nMain: %s\nJDK: %s\nWorking directory: %s\n", name, a.Label, a.Module,
+		a.MainClass, launchOption(a.JavaHome, "JAVA_HOME / PATH"), launchOption(a.WorkingDirectory, "build default"))
+	fmt.Fprintf(out, "VM options: %d\nProgram arguments: %d\nRuntime environment overrides: %d\nEnvironment file: %s\n",
+		len(a.JVMArgs), len(a.Args), len(a.Env), launchOption(a.EnvFile, "none"))
+	fmt.Fprintf(out, "Spring profiles: %s\nMaven profiles: %s\n", strings.Join(a.Profiles, ", "), strings.Join(a.MavenProfiles, ", "))
+	if a.DebugPort != 0 {
+		fmt.Fprintf(out, "JDWP: 127.0.0.1:%d\n", a.DebugPort)
+	} else {
+		fmt.Fprintln(out, "JDWP: editor default")
+	}
+	if l.DebugSuspend != nil {
+		fmt.Fprintf(out, "Wait for debugger: %t\n", *l.DebugSuspend)
+	} else {
+		fmt.Fprintln(out, "Wait for debugger: editor default")
+	}
+	_, err := fmt.Fprintf(out, "Before launch: %s\nInstance policy: %s\n", build, policy)
+	return err
+}
+
+func launchOption(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}

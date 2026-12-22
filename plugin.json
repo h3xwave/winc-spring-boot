@@ -14,14 +14,13 @@
     "macos"
   ],
   "permissions": [
+    {"kind": "process", "command": "winc-spring-boot-go", "args": ["configurations"]},
+    {"kind": "process", "command": "winc-spring-boot-go", "args": ["edit-config"]},
+    {"kind": "process", "command": "winc-spring-boot-go", "args": ["configuration-info"]},
+    {"kind": "process", "command": "winc-spring-boot-go", "args": ["new-configuration"]},
+    {"kind": "process", "command": "winc-spring-boot-go", "args": ["copy-configuration"]},
+    {"kind": "process", "command": "winc-spring-boot-go", "args": ["default-configuration"]},
     { "kind": "process", "command": "winc-spring-boot-go", "args": ["test-class"] },
-    {
-      "kind": "process",
-      "command": "winc-spring-boot-go",
-      "args": [
-        "discover"
-      ]
-    },
     {
       "kind": "process",
       "command": "winc-spring-boot-go",
@@ -88,26 +87,143 @@
         }
       },
       {
-        "key": "app",
-        "title": "%input.app%",
+        "key": "configuration",
+        "title": "%input.configuration%",
         "type": "choice",
-        "required": true,
+        "required": false,
         "remember": true,
         "discover": {
           "command": {
             "shell": false,
             "command": "winc-spring-boot-go",
-            "args": [
-              "discover",
-              "--root",
-              "${project:root}"
-            ],
+            "args": ["configurations", "--root", "${project:root}"],
             "cwd": "${project:root}"
           }
         }
+      },
+      {
+        "key": "launchName",
+        "title": "%input.launchName%",
+        "type": "text",
+        "required": false,
+        "remember": false
       }
     ],
     "commands": [
+      {
+        "id": "edit-config",
+        "title": "%command.editconfig%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "edit-config",
+          "--root",
+          "${project:root}"
+        ],
+        "cwd": "${project:root}",
+        "in": "background",
+        "when": {
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+          "extensions": [
+            "java"
+          ]
+        },
+        "output": {
+          "to": "open",
+          "path": ".winc/spring-boot-go.json"
+        },
+        "save": "all"
+      },
+      {
+        "id": "configuration-info",
+        "title": "%command.configurationinfo%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "configuration-info",
+          "--root",
+          "${project:root}",
+          "--configuration=${input:configuration}"
+        ],
+        "cwd": "${project:root}",
+        "in": "background",
+        "when": {
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+          "extensions": [
+            "java"
+          ]
+        },
+        "output": "popup",
+        "save": "all"
+      },
+      {
+        "id": "new-configuration",
+        "title": "%command.newconfiguration%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "new-configuration",
+          "--root",
+          "${project:root}",
+          "--configuration=${input:configuration}",
+          "--name=${input:launchName}"
+        ],
+        "cwd": "${project:root}",
+        "in": "background",
+        "when": {
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+          "extensions": [
+            "java"
+          ]
+        },
+        "output": "notify",
+        "save": "all"
+      },
+      {
+        "id": "copy-configuration",
+        "title": "%command.copyconfiguration%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "copy-configuration",
+          "--root",
+          "${project:root}",
+          "--configuration=${input:configuration}",
+          "--name=${input:launchName}"
+        ],
+        "cwd": "${project:root}",
+        "in": "background",
+        "when": {
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+          "extensions": [
+            "java"
+          ]
+        },
+        "output": "notify",
+        "save": "all"
+      },
+      {
+        "id": "default-configuration",
+        "title": "%command.defaultconfiguration%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": [
+          "default-configuration",
+          "--root",
+          "${project:root}",
+          "--configuration=${input:configuration}"
+        ],
+        "cwd": "${project:root}",
+        "in": "background",
+        "when": {
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+          "extensions": [
+            "java"
+          ]
+        },
+        "output": "notify",
+        "save": "all"
+      },
       {
         "id": "test-class", "title": "%command.testClass%", "command": "winc-spring-boot-go",
         "shell": false, "args": ["test-class", "--root", "${project:root}", "--file=${file:path}"],
@@ -153,8 +269,7 @@
           "--jvm-args=${input:jvmArgs}",
           "--root",
           "${project:root}",
-          "--app",
-          "${input:app}"
+          "--configuration=${input:configuration}"
         ],
         "cwd": "${project:root}",
         "in": "background",
@@ -184,7 +299,7 @@
           "${project:root}",
           "--file=${file:path}",
           "--default-port=${setting:debugPort}",
-          "--suspend=${setting:debugSuspend}"
+          "--default-suspend=${setting:debugSuspend}"
         ],
         "cwd": "${project:root}",
         "in": "terminal",
@@ -212,10 +327,9 @@
           "--jvm-args=${input:jvmArgs}",
           "--root",
           "${project:root}",
-          "--app",
-          "${input:app}",
+          "--configuration=${input:configuration}",
           "--default-port=${setting:debugPort}",
-          "--suspend=${setting:debugSuspend}"
+          "--default-suspend=${setting:debugSuspend}"
         ],
         "cwd": "${project:root}",
         "in": "background",
@@ -289,8 +403,7 @@
           "compile-reload",
           "--root",
           "${project:root}",
-          "--app",
-          "${input:app}"
+          "--configuration=${input:configuration}"
         ],
         "cwd": "${project:root}",
         "in": "background",
@@ -315,25 +428,34 @@
         "title": "%dialog.configure%",
         "description": "%dialog.session%",
         "fields": [
-          "app",
+          "configuration",
           "jvmArgs",
-          "debugPort",
-          "debugSuspend"
+          {
+            "title": "%command.configurationinfo%",
+            "label": "%command.configurationinfo%",
+            "command": "h3xwave.spring-boot-go.configuration-info"
+          }
         ],
         "footer": {
+          "left": {"title": "%command.editconfig%", "command": "h3xwave.spring-boot-go.edit-config"},
           "right": [
-            {
-              "title": "%toolbar.run%",
-              "command": "h3xwave.spring-boot-go.run-selected"
-            },
-            {
-              "title": "%toolbar.debug%",
-              "command": "h3xwave.spring-boot-go.debug-selected"
-            },
-            {
-              "title": "%command.compile%",
-              "command": "h3xwave.spring-boot-go.compile-reload-selected"
-            }
+            {"title": "%command.compile%", "command": "h3xwave.spring-boot-go.compile-reload-selected"},
+            {"title": "%toolbar.debug%", "command": "h3xwave.spring-boot-go.debug-selected"},
+            {"title": "%toolbar.run%", "command": "h3xwave.spring-boot-go.run-selected"}
+          ]
+        }
+      },
+      {
+        "id": "manage",
+        "title": "%dialog.manage%",
+        "description": "%dialog.manageHint%",
+        "fields": ["configuration", "launchName"],
+        "footer": {
+          "left": {"title": "%command.editconfig%", "command": "h3xwave.spring-boot-go.edit-config"},
+          "right": [
+            {"title": "%command.defaultconfiguration%", "command": "h3xwave.spring-boot-go.default-configuration"},
+            {"title": "%command.copyconfiguration%", "command": "h3xwave.spring-boot-go.copy-configuration"},
+            {"title": "%command.newconfiguration%", "command": "h3xwave.spring-boot-go.new-configuration"}
           ]
         }
       },
@@ -435,6 +557,19 @@
       }
     ],
     "menus": [
+      {
+        "where": [
+          "project"
+        ],
+        "title": "%dialog.manage%",
+        "command": "dialog:h3xwave.spring-boot-go.manage",
+        "when": {
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
+          "extensions": [
+            "java"
+          ]
+        }
+      },
       {
         "where": ["file", "tab", "editor"], "title": "%command.testClass%",
         "command": "h3xwave.spring-boot-go.test-class",

@@ -53,6 +53,12 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if request.mode == "init" {
 		return initConfig(request.root, stdout)
 	}
+	switch request.mode {
+	case "edit-config":
+		return ensureLaunchConfig(request.root)
+	case "new-configuration", "copy-configuration", "default-configuration":
+		return changeLaunchConfig(request, stdout)
+	}
 	if request.mode == "sessions" {
 		return listSessions(request.root, stdout)
 	}
@@ -72,9 +78,15 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		}
 		return nil
 	}
-	app, err := p.selectApp(request.appID, request.activeFile)
+	if request.mode == "configurations" {
+		return p.listConfigurations(stdout)
+	}
+	app, l, err := p.selectConfiguration(request.configuration, request.appID, request.activeFile)
 	if err != nil {
 		return err
+	}
+	if request.mode == "configuration-info" {
+		return showLaunchConfiguration(app, l, stdout)
 	}
 	if request.mode != "compile-reload" {
 		app.Env, err = app.runtimeEnv(p.Root)
@@ -93,6 +105,9 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		if !request.explicitPort && app.DebugPort != 0 {
 			request.port = app.DebugPort
 		}
+		if !request.explicitSuspend && l.DebugSuspend != nil {
+			request.suspend = *l.DebugSuspend
+		}
 		if err := app.enableDebug(request.port, request.suspend); err != nil {
 			return err
 		}
@@ -102,6 +117,10 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if p.Gradle {
 		start = gradleLaunch
 	}
+	mode := request.mode
+	if (mode == "run" || mode == "debug") && l.BeforeLaunch == "reuse" {
+		mode = "reuse"
+	}
 	execute := func(ctx context.Context) error {
 		// The previous managed JVM must release its port before the new run is checked.
 		if request.mode == "debug" {
@@ -109,12 +128,16 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 				return err
 			}
 		}
-		return start(ctx, p.Root, app, request.mode, stdout, stderr)
+		err := start(ctx, p.Root, app, mode, stdout, stderr)
+		if err != nil && l.BeforeLaunch == "reuse" && request.mode != "reuse" && mode == "reuse" {
+			return fmt.Errorf("launch configuration %q (beforeLaunch: reuse): %w", l.ID, err)
+		}
+		return err
 	}
 	if !request.managed {
 		return execute(ctx)
 	}
-	return runSession(ctx, p.Root, app.ID, stdout, execute)
+	return ownSession(ctx, p.Root, app.ID, l, stdout, execute)
 }
 
 type invocation struct {
@@ -125,13 +148,15 @@ type invocation struct {
 	suspend                       bool
 	managed                       bool
 	explicitPort                  bool
+	explicitSuspend               bool
+	configuration, name           string
 }
 
 // parseInvocation is the boundary between a Winc manifest action and the
 // launcher. It does not read a project or start a process.
 func parseInvocation(args []string) (invocation, error) {
 	var request invocation
-	modes := []string{"test-class", "doctor", "init", "discover", "sessions", "run", "reuse", "debug", "stop", "compile-reload"}
+	modes := []string{"test-class", "doctor", "init", "discover", "configurations", "edit-config", "configuration-info", "new-configuration", "copy-configuration", "default-configuration", "sessions", "run", "reuse", "debug", "stop", "compile-reload"}
 	if len(args) == 0 || !slices.Contains(modes, args[0]) {
 		return request, fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
 	}
@@ -139,44 +164,76 @@ func parseInvocation(args []string) (invocation, error) {
 	flags := flag.NewFlagSet(request.mode, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&request.root, "root", ".", "Maven or Gradle workspace")
+	var port, defaultPort int
+	var suspend, defaultSuspend bool
 	if request.mode == "debug" {
-		flags.IntVar(&request.port, "port", 5005, "override application JDWP port")
-		flags.IntVar(&request.port, "default-port", 5005, "editor fallback JDWP port")
-		flags.BoolVar(&request.suspend, "suspend", false, "wait for a debugger before main")
+		flags.IntVar(&port, "port", 5005, "override application JDWP port")
+		flags.IntVar(&defaultPort, "default-port", 5005, "editor fallback JDWP port")
+		flags.BoolVar(&suspend, "suspend", false, "override waiting for a debugger before main")
+		flags.BoolVar(&defaultSuspend, "default-suspend", false, "editor fallback wait setting")
 	}
 	if request.mode == "run" || request.mode == "debug" {
-		flags.BoolVar(&request.managed, "managed", false, "restart this application's Winc session if already running")
+		flags.BoolVar(&request.managed, "managed", false, "manage this application or configuration as a Winc session")
 		flags.StringVar(&request.jvmArgs, "jvm-args", "", "additional JVM options for this launch")
 	}
-	if request.mode != "init" && request.mode != "discover" && request.mode != "sessions" {
-		if request.mode != "test-class" {
-			flags.StringVar(&request.appID, "app", "", "explicit application id")
-		}
-		if request.mode == "stop" {
-			flags.Func("session", "running instance from sessions", func(value string) error {
-				if value == "" {
-					return errors.New("select a running application")
-				}
-				request.session = value
-				return nil
-			})
-		} else if request.mode != "doctor" {
-			flags.StringVar(&request.activeFile, "file", "", "active source file")
-		}
+	switch request.mode {
+	case "new-configuration", "copy-configuration", "default-configuration", "configuration-info",
+		"run", "debug", "reuse", "compile-reload":
+		flags.Func("configuration", "select launch:<id> or app:<id>", func(value string) error {
+			if value == "" {
+				return errors.New("select a launch configuration")
+			}
+			request.configuration = value
+			return nil
+		})
+	}
+	switch request.mode {
+	case "new-configuration", "copy-configuration":
+		flags.StringVar(&request.name, "name", "", "name of the new launch configuration")
+	case "run", "debug", "reuse", "compile-reload", "test-class":
+		flags.StringVar(&request.activeFile, "file", "", "active source file")
+	}
+	switch request.mode {
+	case "run", "debug", "reuse", "compile-reload", "doctor", "stop":
+		flags.StringVar(&request.appID, "app", "", "explicit application id")
+	}
+	if request.mode == "stop" {
+		flags.Func("session", "running instance from sessions", func(value string) error {
+			if value == "" {
+				return errors.New("select a running application")
+			}
+			request.session = value
+			return nil
+		})
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return request, err
 	}
 	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "port" {
+		switch f.Name {
+		case "port":
 			request.explicitPort = true
+		case "suspend":
+			request.explicitSuspend = true
 		}
 	})
+	if request.mode == "debug" {
+		request.port, request.suspend = defaultPort, defaultSuspend
+		if request.explicitPort {
+			request.port = port
+		}
+		if request.explicitSuspend {
+			request.suspend = suspend
+		}
+	}
 	if flags.NArg() != 0 {
 		return request, fmt.Errorf("unexpected arguments to %s", request.mode)
 	}
 	if request.session != "" && request.appID != "" {
 		return request, errors.New("choose either --session or --app")
+	}
+	if request.configuration != "" && (request.appID != "" || request.activeFile != "") {
+		return request, errors.New("choose --configuration or an application/source")
 	}
 	return request, nil
 }

@@ -109,10 +109,10 @@ func TestGoLauncher(t *testing.T) {
 			example = input.Placeholder
 		}
 	}
-	action := func(name, port string) []string {
+	actionWithSelection := func(name, port, selection, suspend string) []string {
 		t.Helper()
 		r := strings.NewReplacer("${project:root}", root, "${file:path}", filepath.Join(root, appSource),
-			"${input:app}", "app", "${input:jvmArgs}", example, "${setting:debugPort}", port, "${setting:debugSuspend}", "false")
+			"${input:configuration}", selection, "${input:jvmArgs}", example, "${setting:debugPort}", port, "${setting:debugSuspend}", suspend)
 		for _, command := range manifest.Contributes.Commands {
 			if command.ID == name {
 				args := slices.Clone(command.Args)
@@ -124,6 +124,9 @@ func TestGoLauncher(t *testing.T) {
 		}
 		t.Fatalf("missing command %s", name)
 		return nil
+	}
+	action := func(name, port string) []string {
+		return actionWithSelection(name, port, "app:app", "false")
 	}
 	output := run(t, root, binary, action("run-selected", "")...)
 	lines := strings.Split(output, "\n")
@@ -301,6 +304,56 @@ func TestGoLauncher(t *testing.T) {
 	if out := run(t, root, binary, "reuse", "--root", root, "--app", "app"); !strings.Contains(out, "WINC_TEST_DEPENDENCY=true") {
 		t.Fatalf("reuse did not use the rebuilt classpath: %s", out)
 	}
+
+	t.Run("named launch configurations reach the same JVM entry", func(t *testing.T) {
+		configPath := ".winc/spring-boot-go.json"
+		raw, err := os.ReadFile(filepath.Join(root, configPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { write(t, root, configPath, string(raw)) })
+		var config map[string]any
+		if err := json.Unmarshal(raw, &config); err != nil {
+			t.Fatal(err)
+		}
+		portListener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := portListener.Addr().(*net.TCPAddr).Port
+		portListener.Close()
+		config["defaultLaunch"] = "local"
+		config["launchConfigurations"] = []map[string]any{
+			{"id": "local", "name": "Local development", "app": "app",
+				"beforeLaunch": "reuse", "jvmArgs": []string{"-Dwinc.test.jvm=local value"}, "args": []string{"local app arg"},
+				"springProfiles": []string{"local"}},
+			{"id": "remote", "name": "Rule test", "app": "app", "debugPort": port, "debugSuspend": false,
+				"jvmArgs": []string{"-Dwinc.test.jvm=testing value"}, "args": []string{"test app arg"},
+				"springProfiles": []string{"testing"}, "env": map[string]string{"WINC_APP_ONLY": "second runtime"}},
+		}
+		b, err := json.Marshal(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, root, configPath, string(b))
+		list := run(t, root, binary, "configurations", "--root", root)
+		if !strings.HasPrefix(list, "launch:local\tLocal development\n") || !strings.Contains(list, "app:app\tFixture App") {
+			t.Fatalf("default and legacy entry missing from actual picker: %s", list)
+		}
+		output := run(t, root, binary, actionWithSelection("run-selected", "", "launch:local", "false")...)
+		if strings.Contains(output, "BUILD SUCCESS") || strings.Contains(output, "Listening for transport") ||
+			!strings.Contains(output, "WINC_TEST_JVM=local value") || !strings.Contains(output, "WINC_TEST_ARGS=local app arg") ||
+			!strings.Contains(output, "WINC_TEST_PROFILES=local") {
+			t.Fatalf("expected cached plain run with first scheme: %s", output)
+		}
+		output = run(t, root, binary, actionWithSelection("debug-selected", "5005", "launch:remote", "true")...)
+		for _, marker := range []string{fmt.Sprintf("Listening for transport dt_socket at address: %d", port),
+			"WINC_TEST_JVM=testing value", "WINC_TEST_ARGS=test app arg", "WINC_TEST_PROFILES=testing", "WINC_TEST_APP_ENV=second runtime"} {
+			if !strings.Contains(output, marker) {
+				t.Fatalf("missing %q in selected Debug: %s", marker, output)
+			}
+		}
+	})
 
 }
 
