@@ -14,6 +14,7 @@
     "macos"
   ],
   "permissions": [
+    {"kind": "process", "command": "winc-spring-boot-go", "args": ["complete-config"]},
     {"kind": "process", "command": "winc-spring-boot-go", "args": ["configurations"]},
     {"kind": "process", "command": "winc-spring-boot-go", "args": ["edit-config"]},
     {"kind": "process", "command": "winc-spring-boot-go", "args": ["configuration-info"]},
@@ -145,6 +146,22 @@
           "path": ".winc/spring-boot-go.json"
         },
         "save": "all"
+      },
+      {
+        "id": "complete-config",
+        "title": "%command.completeconfig%",
+        "shell": false,
+        "command": "winc-spring-boot-go",
+        "args": ["complete-config", "--root", "${project:root}", "--file=${file:path}"],
+        "cwd": "${project:root}",
+        "in": "background",
+        "stdin": "document",
+        "output": "notify",
+        "when": {
+          "fileNames": ["spring-boot-go.json"],
+          "projectFiles": [".winc/spring-boot-go.json"],
+          "remote": false
+        }
       },
       {
         "id": "configuration-info",
@@ -431,8 +448,14 @@
           "jvmArgs",
           {
             "title": "%command.configurationinfo%",
-            "label": "%command.configurationinfo%",
+            "label": "%button.configurationinfo%",
             "command": "h3xwave.spring-boot-go.configuration-info"
+          },
+          {
+            "title": "%command.completeconfig%",
+            "label": "%button.completeconfig%",
+            "command": "h3xwave.spring-boot-go.complete-config",
+            "when": {"fileNames": ["spring-boot-go.json"], "projectFiles": [".winc/spring-boot-go.json"], "remote": false}
           }
         ],
         "footer": {

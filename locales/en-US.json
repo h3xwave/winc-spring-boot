@@ -10,7 +10,7 @@
   "toolbar.configure": "Configure",
   "toolbar.stop": "Stop",
   "command.stop": "Spring Boot (Go): Stop application",
-  "dialog.session": "Choose a saved launch configuration. Additional JVM options apply only to this run. Use Stop to select a running instance.",
+  "dialog.session": "Choose an app or launch configuration. More options previews saved app settings. Open the configuration file to complete missing fields.",
   "dialog.configure": "Spring Boot: Select launch configuration",
   "command.run": "Spring Boot (Go): Run",
   "command.selected": "Spring Boot (Go): Run selected configuration",
@@ -26,5 +26,8 @@
   "command.copyconfiguration": "Duplicate",
   "command.defaultconfiguration": "Set default",
   "dialog.manage": "Spring Boot: Manage launch configurations",
-  "dialog.manageHint": "Choose a source. New uses its application defaults; Duplicate copies the selected configuration. Edit configuration to change VM options, profiles, build and instance policy."
+  "dialog.manageHint": "Choose a source. New uses its application defaults; Duplicate copies the selected configuration. Edit configuration to change VM options, profiles, build and instance policy.",
+  "command.completeconfig": "Complete configuration fields",
+  "button.configurationinfo": "View parameters",
+  "button.completeconfig": "Complete"
 }

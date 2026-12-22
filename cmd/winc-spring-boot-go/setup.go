@@ -38,6 +38,11 @@ func initConfig(root string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	data, _, err = addAppOptionFields(data)
+	if err != nil {
+		return err
+	}
+
 	dir := filepath.Dir(file)
 	if err = os.MkdirAll(dir, 0755); err != nil {
 		return err

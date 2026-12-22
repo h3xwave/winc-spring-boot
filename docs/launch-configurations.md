@@ -12,13 +12,21 @@ selection, and command-line `--app` behavior.
   then **Run / 启动** or **Debug / 调试**. Added JVM options apply to this launch
   only. **More options / 更多选项** summarizes the selection without displaying
   JVM arguments, program arguments, or environment values. If the chooser
-  is blank, it labels a configured default (or the only app) or lists the
-  available choices. More options reads the saved project configuration and
-  does not save open files. Run and Debug still require a selection in the chooser.
+  is blank, it labels a configured default or the only app. In a multi-app
+  project without a default, it shows separate app summaries instead of
+  guessing. More options reads the saved configuration and does not save
+  open files. Run and Debug still require a selection in the chooser.
 - **Edit configuration / 编辑配置** opens the existing project file in Winc.
-  If it doesn't exist, it creates the normal discovered scaffold; it never
-  replaces existing apps. To edit the options below, save the JSON and reopen
-  Configure before running.
+  If it doesn't exist, it discovers the apps and creates a scaffold whose
+  `jvmArgs`, `profiles` (Spring Active Profiles), and `args` are visible as
+  `null`. Existing files aren't automatically migrated.
+- **Complete configuration fields / 补齐配置字段**: with the original
+  `.winc/spring-boot-go.json` open, reopen Configure and click this action.
+  It adds only missing `null` keys to saved app entries; existing values and
+  named configurations stay unchanged. If the editor buffer differs from disk,
+  it asks you to save or reload first. If Winc still shows the old contents after
+  a successful completion, reload the file before editing. `null` leaves the
+  option unset, while an existing empty array stays an empty array.
 - **Spring Boot: Manage launch configurations / Spring Boot：管理启动方案**
   is in the command palette and project context menu. Select a source entry:
   **New** starts from the app's defaults; **Duplicate** copies a named

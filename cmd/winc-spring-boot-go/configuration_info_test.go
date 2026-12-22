@@ -38,8 +38,8 @@ func TestMoreOptionsFromWincManifest(t *testing.T) {
 		want, absent     []string
 	}{
 		{"legacy pair without default", "", defaultProject,
-			[]string{"No launch configuration selected", "app:a\tAdmin", "app:b\tReplay", "Edit configuration"},
-			[]string{"Main:", "workspace default"}},
+			[]string{"Automatic selection", "Admin", "Replay", "JVM options: not set", "Spring active profiles (configured): not set", "Program arguments: not set", "Edit configuration"},
+			[]string{"Main:", "workspace default", "app:a", "app:b"}},
 		{"legacy explicit app", "app:b", defaultProject,
 			[]string{"Main: demo.Replay", "JVM options: not set", "Program arguments: not set", "Spring active profiles (configured): not set"},
 			[]string{"Main: demo.Admin"}},
@@ -48,7 +48,7 @@ func TestMoreOptionsFromWincManifest(t *testing.T) {
 		{"legacy default", "", project{Version: 1, Apps: defaultProject.Apps, DefaultApp: "b"},
 			[]string{"workspace default", "Main: demo.Replay"}, []string{"Main: demo.Admin"}},
 		{"named choices without default", "", project{Version: 1, Apps: defaultProject.Apps, Launches: []launchConfiguration{named}},
-			[]string{"Available choices", "launch:test\tAdmin test"}, []string{"Main:", "private"}},
+			[]string{"Automatic selection", "Admin", "Replay"}, []string{"Main:", "private", "launch:test"}},
 		{"named default", "", project{Version: 1, Apps: defaultProject.Apps, Launches: []launchConfiguration{named}, DefaultLaunch: "test"},
 			[]string{"workspace default", "Admin test", "Main: demo.Admin", "JVM options: 1 configured", "Program arguments: 1 configured", "Spring active profiles (configured): local"},
 			[]string{"private", "Main: demo.Replay"}},
