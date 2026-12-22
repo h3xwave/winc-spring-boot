@@ -20,10 +20,13 @@ type manifestAction struct {
 	In      string
 	Output  any
 	Save    string
+	Stdin   string
 	Shell   bool
 	When    struct {
 		ProjectFiles []string
 		Extensions   []string
+		FileNames    []string
+		Remote       *bool
 	}
 }
 
@@ -156,6 +159,15 @@ func TestWincManifestCLIContract(t *testing.T) {
 
 	checkProjectFiles := func(t *testing.T, action manifestAction) {
 		t.Helper()
+		if action.ID == "complete-config" {
+			if !slices.Equal(action.When.FileNames, []string{"spring-boot-go.json"}) ||
+				!slices.Equal(action.When.ProjectFiles, []string{configFile}) ||
+				action.When.Remote == nil || *action.When.Remote {
+				t.Fatal("completion must target the local project configuration file")
+			}
+			return
+		}
+
 		if action.ID == "test-class" || action.Command == manifest.ID+".test-class" {
 			if !slices.Equal(action.When.ProjectFiles, []string{"pom.xml"}) {
 				t.Fatal("test-class is Maven only")
@@ -204,6 +216,11 @@ func TestWincManifestCLIContract(t *testing.T) {
 				if !ok || output["to"] != "open" || output["path"] != configFile {
 					t.Fatal("Edit must open the same project configuration file")
 				}
+			case "complete-config":
+				if command.Stdin != "document" || command.Save != "" || command.Output != "notify" || command.In != "background" {
+					t.Fatal("completion must compare the editor document without saving or returning it into the log")
+				}
+
 			case "configuration-info":
 				want.activeFile, want.configuration = "", selection
 				if command.Save != "" {
@@ -260,12 +277,16 @@ func TestWincManifestCLIContract(t *testing.T) {
 				t.Fatal("Stop must operate only on the selected live session")
 			}
 		case "choose":
-			if len(dialog.Fields) != 3 || dialog.Fields[0] != "configuration" || dialog.Fields[1] != "jvmArgs" {
+			if len(dialog.Fields) != 4 || dialog.Fields[0] != "configuration" || dialog.Fields[1] != "jvmArgs" {
 				t.Errorf("wrong configure fields: %v", dialog.Fields)
 			}
 			last, ok := dialog.Fields[2].(map[string]any)
 			if !ok || last["command"] != manifest.ID+".configuration-info" {
 				t.Errorf("More options must inspect the selected configuration: %v", dialog.Fields)
+			}
+			complete, ok := dialog.Fields[3].(map[string]any)
+			if !ok || complete["command"] != manifest.ID+".complete-config" {
+				t.Errorf("completion must remain a separate explicit action: %v", dialog.Fields)
 			}
 		case "manage":
 			if !slices.Equal(dialog.Fields, []any{"configurationSource", "launchName"}) || len(dialog.Footer.Right) != 3 {

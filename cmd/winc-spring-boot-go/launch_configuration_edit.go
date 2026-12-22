@@ -187,14 +187,7 @@ func (p project) showConfigurationOptions(choice string, out io.Writer) error {
 		case len(p.Apps) == 1:
 			note = "No selection; showing the only application's base options."
 		default:
-			if _, err := fmt.Fprintln(out, "No launch configuration selected. Available choices:"); err != nil {
-				return err
-			}
-			if err := p.listConfigurations(out); err != nil {
-				return err
-			}
-			_, err := fmt.Fprintln(out, "Choose an application or launch configuration in Configure to see its options, or open Edit configuration.")
-			return err
+			return showAppOptions(p.Apps, out)
 		}
 	}
 	a, l, err := p.selectConfiguration(choice, "", "")
@@ -209,10 +202,40 @@ func (p project) showConfigurationOptions(choice string, out io.Writer) error {
 	return showLaunchConfiguration(a, l, out)
 }
 
+func appDisplayName(a app) string {
+	if a.Label != a.ID {
+		return a.Label
+	}
+	class := a.MainClass
+	if i := strings.LastIndexByte(class, '.'); i >= 0 {
+		class = class[i+1:]
+	}
+	return fmt.Sprintf("%s (%s)", class, a.Module)
+}
+
+func showAppOptions(apps []app, out io.Writer) error {
+	fmt.Fprintln(out, "Automatic selection: saved app options (no launch).")
+	for i, a := range apps {
+		if i == 6 {
+			fmt.Fprintf(out, "\n%d more apps in Configure.\n", len(apps)-i)
+			break
+		}
+		fmt.Fprintf(out, "\n%s\n", appDisplayName(a))
+		writeBasicAppOptions(a, out)
+	}
+	_, err := fmt.Fprintln(out, "\nSelect an app for its full summary. Edit configuration to change values or complete missing fields.")
+	return err
+}
+
+func writeBasicAppOptions(a app, out io.Writer) {
+	fmt.Fprintf(out, "JVM options: %s\nSpring active profiles (configured): %s\nProgram arguments: %s\n",
+		configuredCount(len(a.JVMArgs)), launchOption(strings.Join(a.Profiles, ", "), "not set"), configuredCount(len(a.Args)))
+}
+
 func showLaunchConfiguration(a app, l launchConfiguration, out io.Writer) error {
 	name, build, policy := l.Name, l.BeforeLaunch, l.InstancePolicy
 	if name == "" {
-		name = a.Label
+		name = appDisplayName(a)
 	}
 	if build == "" {
 		build = "build"
@@ -222,10 +245,9 @@ func showLaunchConfiguration(a app, l launchConfiguration, out io.Writer) error 
 	}
 	fmt.Fprintf(out, "%s\nApp: %s (%s)\nMain: %s\nJDK: %s\nWorking directory: %s\n", name, a.Label, a.Module,
 		a.MainClass, launchOption(a.JavaHome, "JAVA_HOME / PATH"), launchOption(a.WorkingDirectory, "build default"))
-	fmt.Fprintf(out, "JVM options: %s\nProgram arguments: %s\nRuntime environment overrides: %d\nEnvironment file: %s\n",
-		configuredCount(len(a.JVMArgs)), configuredCount(len(a.Args)), len(a.Env), launchOption(a.EnvFile, "none"))
-	fmt.Fprintf(out, "Spring active profiles (configured): %s\nMaven profiles: %s\n",
-		launchOption(strings.Join(a.Profiles, ", "), "not set"), launchOption(strings.Join(a.MavenProfiles, ", "), "not set"))
+	writeBasicAppOptions(a, out)
+	fmt.Fprintf(out, "Runtime environment overrides: %d\nEnvironment file: %s\nMaven profiles: %s\n",
+		len(a.Env), launchOption(a.EnvFile, "none"), launchOption(strings.Join(a.MavenProfiles, ", "), "not set"))
 	if a.DebugPort != 0 {
 		fmt.Fprintf(out, "JDWP: 127.0.0.1:%d\n", a.DebugPort)
 	} else {

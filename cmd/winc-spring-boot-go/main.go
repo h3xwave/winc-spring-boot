@@ -56,6 +56,8 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	switch request.mode {
 	case "edit-config":
 		return ensureLaunchConfig(request.root)
+	case "complete-config":
+		return completeProjectOptions(request.root, request.activeFile, os.Stdin, stdout)
 	case "new-configuration", "copy-configuration", "default-configuration":
 		return changeLaunchConfig(request, stdout)
 	}
@@ -156,7 +158,7 @@ type invocation struct {
 // launcher. It does not read a project or start a process.
 func parseInvocation(args []string) (invocation, error) {
 	var request invocation
-	modes := []string{"test-class", "doctor", "init", "discover", "configurations", "edit-config", "configuration-info", "new-configuration", "copy-configuration", "default-configuration", "sessions", "run", "reuse", "debug", "stop", "compile-reload"}
+	modes := []string{"test-class", "doctor", "init", "discover", "configurations", "edit-config", "complete-config", "configuration-info", "new-configuration", "copy-configuration", "default-configuration", "sessions", "run", "reuse", "debug", "stop", "compile-reload"}
 	if len(args) == 0 || !slices.Contains(modes, args[0]) {
 		return request, fmt.Errorf("usage: winc-spring-boot-go %s --root <workspace> [--app <id>] [--file <path>]", strings.Join(modes, "|"))
 	}
@@ -193,7 +195,7 @@ func parseInvocation(args []string) (invocation, error) {
 	switch request.mode {
 	case "new-configuration", "copy-configuration":
 		flags.StringVar(&request.name, "name", "", "name of the new launch configuration")
-	case "run", "debug", "reuse", "compile-reload", "test-class":
+	case "run", "debug", "reuse", "compile-reload", "test-class", "complete-config":
 		flags.StringVar(&request.activeFile, "file", "", "active source file")
 	}
 	switch request.mode {
