@@ -131,7 +131,7 @@ func TestGoLauncher(t *testing.T) {
 		"WINC_TEST_VERSION=NEW", "WINC_TEST_PROFILES=fixture",
 		"WINC_TEST_RESOURCE=OLD", "WINC_TEST_DEPENDENCY=false",
 		"WINC_TEST_JVM=one property value", "WINC_TEST_ARGS=first|one value|",
-		"WINC_TEST_LABEL=two words",
+		"WINC_TEST_LABEL=two words", "WINC_TEST_APP_ENV=runtime only",
 	} {
 		if !slices.Contains(lines, want) {
 			t.Errorf("missing marker %q:\n%s", want, output)
@@ -533,6 +533,7 @@ public class App {
             System.out.println("WINC_TEST_PROFILES=" + String.join(",", ctx.getEnvironment().getActiveProfiles()));
             System.out.println("WINC_TEST_JVM=" + System.getProperty("winc.test.jvm"));
             System.out.println("WINC_TEST_ARGS=" + String.join("|", args));
+            System.out.println("WINC_TEST_APP_ENV=" + System.getenv("WINC_APP_ONLY"));
             System.out.println("WINC_TEST_LABEL=" + System.getProperty("label"));
             if ("1".equals(System.getenv("WINC_TEST_MANAGED"))) {
                 if (!"two words".equals(System.getProperty("label")) ||
@@ -548,12 +549,13 @@ public class App {
 	if err := os.Mkdir(filepath.Join(root, "run here"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	write(t, root, ".winc/test.env", "WINC_APP_ONLY=runtime only\n")
 	write(t, root, ".winc/spring-boot-go.json", `{
     "version": 1, "defaultApp": "app",
     "apps": [{
         "id": "app", "label": "Fixture App", "module": "app space",
         "mainClass": "demo.App", "mainSource": "custom java/demo/App.java", "workingDirectory": "run here",
-        "profiles": ["fixture"], "mavenProfiles": [],
+        "profiles": ["fixture"], "mavenProfiles": [], "envFile": ".winc/test.env",
         "jvmArgs": ["-Dwinc.test.jvm=one property value"],
         "args": ["first", "one value", ""]
     }]

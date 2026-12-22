@@ -167,7 +167,7 @@
           "--root",
           "${project:root}",
           "--file=${file:path}",
-          "--port=${setting:debugPort}",
+          "--default-port=${setting:debugPort}",
           "--suspend=${setting:debugSuspend}"
         ],
         "cwd": "${project:root}",
@@ -197,7 +197,7 @@
           "${project:root}",
           "--app",
           "${input:app}",
-          "--port=${setting:debugPort}",
+          "--default-port=${setting:debugPort}",
           "--suspend=${setting:debugSuspend}"
         ],
         "cwd": "${project:root}",

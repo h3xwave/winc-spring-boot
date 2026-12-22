@@ -108,6 +108,15 @@ func gradleLaunch(ctx context.Context, root string, a app, mode string, stdout, 
 	if err != nil {
 		return err
 	}
+	// Application environment is transferred in a private temporary file, not
+	// as Gradle build or daemon environment variables.
+	runtimeEnv := a.Env
+	a.Env = nil
+	if a.JavaHome != "" {
+		if _, err := resolveJava(a.JavaHome); err != nil {
+			return err
+		}
+	}
 	request, err := json.Marshal(struct {
 		Root, Mode string
 		App        app
@@ -132,6 +141,18 @@ func gradleLaunch(ctx context.Context, root string, a app, mode string, stdout, 
 		args = append([]string{"--no-daemon"}, args...)
 	}
 	env := append(os.Environ(), "WINC_GRADLE_JSON="+string(request))
+	if a.JavaHome != "" {
+		env = append(env, "JAVA_HOME="+a.JavaHome)
+	}
+	if len(runtimeEnv) != 0 {
+		data, err := json.Marshal(runtimeEnv)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(temp, "app-env.json"), data, 0600); err != nil {
+			return err
+		}
+	}
 	if runtime.GOOS == "windows" {
 		for _, path := range []string{root, bin, script} {
 			if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) || strings.ContainsAny(path, "\x00\r\n\"&|<>^%!") {

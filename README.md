@@ -81,3 +81,5 @@ With no root POM, Gradle builds use `gradlew` or `gradle` and the selected modul
 Discovery scans standard sources without evaluating Gradle settings or `springBoot.mainClass`. It may list examples outside the build; Gradle validates project membership at launch. For a file in a library or an uncertain nested directory, set `defaultApp` or choose the app explicitly. For unusual layouts, set `mainSource` explicitly. A task can also launch directly from a JAR without local sources.
 
 Run and Debug use the task's classpath. Fast restart skips other main-build tasks (including prerequisites and finalizers) and looks for the main class in classpath directories and JARs, not for dependency freshness. Run normally after changes. Build logic and included builds can still execute. A broken Wrapper is an error, not a fallback to system Gradle. On Windows use local workspace, Gradle and temporary paths without batch metacharacters such as `%`, `!` or `&`.
+
+[Project setup: doctor, init, per-app JDK, environment, debug port and offline Maven](docs/project-options.md).

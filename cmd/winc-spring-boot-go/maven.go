@@ -25,12 +25,15 @@ type tools struct {
 	wrapperNeedsShell                      bool
 }
 
-func binaries(root string) (tools, error) {
-	javaName, mavenName, wrapperName := "java", "mvn", "mvnw"
+func resolveJava(configured string) (tools, error) {
+	javaName := "java"
 	if runtime.GOOS == "windows" {
-		javaName, mavenName, wrapperName = "java.exe", "mvn.cmd", "mvnw.cmd"
+		javaName = "java.exe"
 	}
-	t := tools{javaHome: os.Getenv("JAVA_HOME")}
+	if configured == "" {
+		configured = os.Getenv("JAVA_HOME")
+	}
+	t := tools{javaHome: configured}
 	var err error
 	if t.javaHome != "" {
 		t.javaHome, err = filepath.Abs(t.javaHome)
@@ -43,6 +46,20 @@ func binaries(root string) (tools, error) {
 		}
 	} else if t.java, err = exec.LookPath(javaName); err != nil {
 		return t, fmt.Errorf("install a JDK or set JAVA_HOME: %w", err)
+	}
+	return t, nil
+}
+
+func binaries(root string) (tools, error) { return binariesWithJava(root, "") }
+
+func binariesWithJava(root, configured string) (tools, error) {
+	t, err := resolveJava(configured)
+	if err != nil {
+		return t, err
+	}
+	mavenName, wrapperName := "mvn", "mvnw"
+	if runtime.GOOS == "windows" {
+		mavenName, wrapperName = "mvn.cmd", "mvnw.cmd"
 	}
 	// Only an absent wrapper permits global Maven, not a broken symlink.
 	wrapper := filepath.Join(root, wrapperName)
@@ -108,6 +125,7 @@ func binaries(root string) (tools, error) {
 type maven struct {
 	tools
 	root      string
+	settings  *mavenSettings
 	jvm, opts []string
 	stdout    io.Writer
 	stderr    io.Writer
@@ -148,6 +166,9 @@ func commandProcessor() string {
 }
 
 func (m maven) command(ctx context.Context, args ...string) error {
+	if m.settings != nil && m.settings.Offline {
+		args = append([]string{"--offline"}, args...)
+	}
 	args = append([]string{"-B", "-ntp"}, args...)
 	env := m.environment()
 	var cmd *exec.Cmd
@@ -275,7 +296,7 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if st, err := os.Stat(filepath.Join(module, "pom.xml")); err != nil || !st.Mode().IsRegular() {
 		return fmt.Errorf("application %q module has no pom.xml: %s", app.ID, module)
 	}
-	t, err := binaries(root)
+	t, err := binariesWithJava(root, app.JavaHome)
 	if err != nil {
 		return err
 	}
@@ -283,6 +304,7 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	if err != nil {
 		return err
 	}
+	m.settings = app.maven
 	var build, profile []string
 	if app.Module != "." {
 		build = append(build, "-pl", "./"+filepath.ToSlash(app.Module), "-am")
@@ -389,9 +411,9 @@ func (m maven) effectiveModel(ctx context.Context, module, temp string, profiles
 	var model effectiveProject
 	outputFile := filepath.Join(temp, "project.xml")
 	evaluate := append([]string{"-N", "-f", filepath.Join(module, "pom.xml")}, profiles...)
-	evaluate = append(evaluate, outputGoal, "-Dexpression=project", "-Doutput="+outputFile)
+	evaluate = append(evaluate, m.settings.goal(outputGoal), "-Dexpression=project", "-Doutput="+outputFile)
 	if err := m.command(ctx, evaluate...); err != nil {
-		return model, fmt.Errorf("Maven project lookup failed: %w", err)
+		return model, m.settings.buildError("Maven project lookup", outputGoal, err)
 	}
 	b, err := os.ReadFile(outputFile)
 	if err != nil {
@@ -407,10 +429,10 @@ func (m maven) effectiveModel(ctx context.Context, module, temp string, profiles
 }
 
 func (m maven) compileClasspath(ctx context.Context, module, export string, build []string) ([]byte, error) {
-	build = append(build, "compile", classpathGoal, "-DincludeScope=runtime",
+	build = append(build, "compile", m.settings.goal(classpathGoal), "-DincludeScope=runtime",
 		"-Dmdep.outputFile=target/"+export, "-Dmdep.regenerateFile=true", "-DoutputEncoding=UTF-8")
 	if err := m.command(ctx, build...); err != nil {
-		return nil, fmt.Errorf("Maven compile/classpath export failed: %w", err)
+		return nil, m.settings.buildError("Maven compile/classpath export", classpathGoal, err)
 	}
 	cp, err := os.ReadFile(filepath.Join(module, "target", export))
 	if err != nil {
@@ -423,8 +445,7 @@ func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, std
 	argv := append([]string{}, app.JVMArgs...)
 	if runtime.GOOS == "windows" {
 		argfile := filepath.Join(temp, "java-classpath.args")
-		escape := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\r", "\\r", "\n", "\\n", "\t", "\\t")
-		if err := os.WriteFile(argfile, []byte("-classpath\n\""+escape.Replace(cp)+"\"\n"), 0o600); err != nil {
+		if err := writeClasspathArgfile(argfile, cp); err != nil {
 			return fmt.Errorf("write Java classpath argument file: %w", err)
 		}
 		argv = append(argv, "@"+argfile)
@@ -434,6 +455,9 @@ func runJava(ctx context.Context, t tools, app app, runDir, temp, cp string, std
 	argv = append(argv, app.MainClass)
 	argv = append(argv, app.Args...)
 	env := t.environment()
+	for key, value := range app.Env {
+		env = append(env, key+"="+value)
+	}
 	if len(app.Profiles) != 0 {
 		env = append(env, "SPRING_PROFILES_ACTIVE="+strings.Join(app.Profiles, ","))
 	}
