@@ -60,7 +60,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 	if err := runCLI(context.Background(), []string{"--version"}, &version, &version); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(version.String()); got != "winc-spring-boot-go "+manifest.Version {
+	if got := strings.TrimSpace(version.String()); got != "winc-spring-boot-go "+launcherVersion || (launcherVersion != "dev" && launcherVersion != manifest.Version) {
 		t.Fatalf("launcher version %q does not match manifest %q", got, manifest.Version)
 	}
 

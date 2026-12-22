@@ -15,13 +15,46 @@ on:
       - 'locales/**'
       - 'README*.md'
       - 'tests/**'
+      - 'scripts/**'
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  package:
+    name: Bundle (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows-amd64, windows-arm64, linux-amd64, linux-arm64, darwin-amd64, darwin-arm64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Build versioned ZIP from the source manifest
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args+=(--tag "$GITHUB_REF_NAME"); fi
+          python3 scripts/package.py "$TARGET" "${args[@]}"
+          python3 scripts/check_package.py "$TARGET" dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: winc-bundle-${{ matrix.target }}
+          path: dist/*.zip
+          compression-level: 0
+          if-no-files-found: error
+
   maven-integration:
+    needs: package
     name: Go launcher (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -30,12 +63,16 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
+            target: linux-amd64
             binary: winc-spring-boot-go
           - os: windows-latest
+            target: windows-amd64
             binary: winc-spring-boot-go.exe
           - os: macos-15
+            target: darwin-arm64
             binary: winc-spring-boot-go
           - os: macos-15-intel
+            target: darwin-amd64
             binary: winc-spring-boot-go
     steps:
       - uses: actions/checkout@v6
@@ -57,23 +94,28 @@ jobs:
       - name: Verify mixed Java and Kotlin main classes on a case-sensitive filesystem
         if: runner.os == 'Linux'
         run: go test -v -tags=integration -count=1 -timeout 10m -run '^TestMixedMavenMain$' ./cmd/...
-      - name: Build launcher
-        run: go build -o dist/${{ matrix.binary }} ./cmd/winc-spring-boot-go
+      - uses: actions/download-artifact@v7
+        with:
+          name: winc-bundle-${{ matrix.target }}
+          path: packages
+      - name: Verify and run the packaged launcher (no launcher on PATH)
+        run: python scripts/check_package.py ${{ matrix.target }} packages --native-unpack "installed plugin"
+      - name: Check extracted manifest with minimum supported Winc (Windows x64)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'Winc-0.3.978-windows-x64-portable.zip'
+          Invoke-WebRequest 'https://github.com/DEEIX-AI/Winc/releases/download/v0.3.978/Winc-0.3.978-windows-x64-portable.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '8dc787a5f599a581afc5c66dd1f3931053f95b0d6214b74b881a0199e0e9b325') { throw 'Winc archive checksum mismatch' }
+          $hostDir = Join-Path $env:RUNNER_TEMP 'winc-pinned'
+          Expand-Archive -LiteralPath $archive -DestinationPath $hostDir
+          & (Join-Path $hostDir 'bin/winc.cmd') plugin check 'installed plugin'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Maven system JARs with active and inactive profiles
         run: go test -v -tags=integration -count=1 -timeout 10m -run '^TestSystemScope$' ./cmd/...
-      - name: Read plugin version
-        id: plugin
-        shell: bash
-        run: |
-          version=$(jq -er .version plugin.json)
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Tag does not match plugin version $version" >&2
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Run real Maven reactor and Spring Boot
         env:
-          WINC_TEST_BINARY: dist/${{ matrix.binary }}
+          WINC_TEST_BINARY: installed plugin/dist/${{ matrix.binary }}
         run: go test -tags=integration -count=1 -timeout 10m ./tests/...
       - name: Install Gradle for the additional build-tool suite
         if: runner.os == 'Linux' || runner.os == 'Windows'
@@ -84,18 +126,6 @@ jobs:
       - name: Test Gradle task isolation
         if: runner.os == 'Linux' || runner.os == 'Windows'
         run: go test -v -tags=integration -run '^TestGradleLaunch$' -count=1 -timeout 10m ./cmd/...
-      - uses: actions/upload-artifact@v6
-        with:
-          name: winc-spring-boot-go-${{ steps.plugin.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
-          path: |
-            dist/${{ matrix.binary }}
-            plugin.json
-            locales/
-            README.md
-            README.zh-CN.md
-            LICENSE
-          if-no-files-found: error
-
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: maven-integration
@@ -105,16 +135,18 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
-          pattern: winc-spring-boot-go-*
+          pattern: winc-bundle-*
+          merge-multiple: true
           path: packages
       - name: Package tested binaries and publish the matching tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for dir in packages/winc-spring-boot-go-*; do
-            name=$(basename "$dir")
-            if [[ "$name" != *-Windows-* ]]; then chmod +x "$dir/dist/winc-spring-boot-go"; fi
-            (cd "$dir" && zip -qr "../../$name.zip" plugin.json locales dist README*.md LICENSE)
+          cd packages
+          for os in windows linux darwin; do
+            for arch in amd64 arm64; do
+              test -s "winc-spring-boot-go-${GITHUB_REF_NAME#v}-$os-$arch.zip"
+            done
           done
           sha256sum *.zip > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \

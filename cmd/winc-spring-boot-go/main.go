@@ -13,6 +13,9 @@ import (
 	"strings"
 )
 
+// Release builds set this from plugin.json with -ldflags.
+var launcherVersion = "dev"
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), launcherSignals...)
 	status := platformEntry(ctx, os.Args[1:])
@@ -34,7 +37,7 @@ func reportExit(err error) int {
 
 func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 1 && args[0] == "--version" {
-		fmt.Fprintln(stdout, "winc-spring-boot-go 0.1.0")
+		fmt.Fprintln(stdout, "winc-spring-boot-go", launcherVersion)
 		return nil
 	}
 	request, err := parseInvocation(args)

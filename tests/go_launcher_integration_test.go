@@ -40,14 +40,6 @@ func TestGoLauncher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := pathEnv("WINC_TEST_BINARY")
-	if binary == "" {
-		binary = filepath.Join(base, "bin", "winc-spring-boot-go")
-		if runtime.GOOS == "windows" {
-			binary += ".exe"
-		}
-		run(t, repo, "go", "build", "-o", binary, "./cmd/winc-spring-boot-go")
-	}
 	data, err := os.ReadFile(filepath.Join(repo, "plugin.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +56,14 @@ func TestGoLauncher(t *testing.T) {
 	}
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
+	}
+	binary := pathEnv("WINC_TEST_BINARY")
+	if binary == "" {
+		binary = filepath.Join(base, "bin", "winc-spring-boot-go")
+		if runtime.GOOS == "windows" {
+			binary += ".exe"
+		}
+		run(t, repo, "go", "build", "-ldflags", "-X main.launcherVersion="+manifest.Version, "-o", binary, "./cmd/winc-spring-boot-go")
 	}
 	version := strings.TrimSpace(run(t, filepath.Dir(binary), binary, "--version"))
 	if want := "winc-spring-boot-go " + manifest.Version; version != want {
