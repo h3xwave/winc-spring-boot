@@ -18,10 +18,11 @@ type manifestAction struct {
 	CWD     string
 	Where   any // Buttons have one location, menus can have several.
 	In      string
-	Output  string
+	Output  any
 	Shell   bool
 	When    struct {
 		ProjectFiles []string
+		Extensions   []string
 	}
 }
 
@@ -45,8 +46,11 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 			Dialogs []struct {
 				ID     string
-				Fields []string
-				Footer struct{ Right []manifestAction }
+				Fields []any
+				Footer struct {
+					Left  manifestAction
+					Right []manifestAction
+				}
 			}
 			Settings []struct {
 				Key string
@@ -67,10 +71,10 @@ func TestWincManifestCLIContract(t *testing.T) {
 	const executable = "winc-spring-boot-go"
 	root := t.TempDir()
 	file := filepath.Join(root, "src", "main", "java", "with spaces.java")
-	const appID = "alternate"
+	const selection = "launch:alternate"
 	const extra = `-Xmx1g -Dlabel='two words'`
 	substitutions := strings.NewReplacer(
-		"${project:root}", root, "${file:path}", file, "${input:app}", appID,
+		"${project:root}", root, "${file:path}", file, "${input:configuration}", selection, "${input:configurationSource}", "launch:manager-source", "${input:launchName}", "Example profile",
 		"${input:jvmArgs}", extra,
 		"${input:session}", "active-instance",
 		"${setting:debugPort}", "5105", "${setting:debugSuspend}", "true",
@@ -115,7 +119,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 			t.Errorf("missing manifest setting %q", key)
 		}
 	}
-	var picker, sessions, options bool
+	var picker, managementPicker, sessions, options bool
 	for _, input := range manifest.Contributes.Inputs {
 		if input.Key == "jvmArgs" {
 			options = true
@@ -126,10 +130,16 @@ func TestWincManifestCLIContract(t *testing.T) {
 				t.Fatal("use the tested example accepted by Winc's Windows argument checks")
 			}
 		}
-		if input.Key == "app" {
+		if input.Key == "configuration" {
 			picker = true
-			if r := parse(t, input.Discover.Command); r.mode != "discover" {
-				t.Fatalf("picker does not run discover: %+v", r)
+			if r := parse(t, input.Discover.Command); r.mode != "configurations" || input.Required == nil || *input.Required || input.Remember == nil || !*input.Remember {
+				t.Fatalf("run picker must remember a launch choice and allow Edit with no selection: %+v", r)
+			}
+		}
+		if input.Key == "configurationSource" {
+			managementPicker = true
+			if r := parse(t, input.Discover.Command); r.mode != "configurations" || input.Required == nil || *input.Required || input.Remember == nil || *input.Remember {
+				t.Fatalf("management must use a separate, unremembered choice: %+v", r)
 			}
 		}
 		if input.Key == "session" {
@@ -139,8 +149,8 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 		}
 	}
-	if !picker || !sessions || !options {
-		t.Fatal("missing application picker, session picker or JVM options")
+	if !picker || !managementPicker || !sessions || !options {
+		t.Fatal("missing launch or management picker, session picker or JVM options")
 	}
 
 	checkProjectFiles := func(t *testing.T, action manifestAction) {
@@ -151,6 +161,16 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 			return
 		}
+		switch action.ID {
+		case "edit-config", "configuration-info", "new-configuration", "copy-configuration", "default-configuration":
+			if len(action.When.Extensions) != 0 {
+				t.Errorf("workspace action %q must not depend on the current file type", action.ID)
+			}
+		}
+		if action.Command == "dialog:"+manifest.ID+".manage" && len(action.When.Extensions) != 0 {
+			t.Fatal("the project menu must not depend on the current file type")
+		}
+
 		for _, name := range []string{configFile, "pom.xml", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"} {
 			if !slices.Contains(action.When.ProjectFiles, name) {
 				t.Errorf("Winc action %q / %q cannot match a project with only %q: %v", action.ID, action.Command, name, action.When.ProjectFiles)
@@ -171,9 +191,24 @@ func TestWincManifestCLIContract(t *testing.T) {
 			if mode == "stop" {
 				want.activeFile, want.session = "", "active-instance"
 			} else if selected {
-				want.activeFile, want.appID = "", appID
+				want.activeFile, want.configuration = "", selection
 				if want.managed {
 					want.jvmArgs = extra
+				}
+			}
+			switch mode {
+			case "edit-config":
+				want.activeFile = ""
+				output, ok := command.Output.(map[string]any)
+				if !ok || output["to"] != "open" || output["path"] != configFile {
+					t.Fatal("Edit must open the same project configuration file")
+				}
+			case "configuration-info":
+				want.activeFile, want.configuration = "", selection
+			case "new-configuration", "copy-configuration", "default-configuration":
+				want.activeFile, want.configuration = "", "launch:manager-source"
+				if mode == "new-configuration" || mode == "copy-configuration" {
+					want.name = "Example profile"
 				}
 			}
 			if selected && (command.In != "background" || command.Output != "notify") {
@@ -215,16 +250,30 @@ func TestWincManifestCLIContract(t *testing.T) {
 	}
 	for _, dialog := range manifest.Contributes.Dialogs {
 		dialogs[dialog.ID] = true
-		if dialog.ID == "stop" {
-			if !slices.Equal(dialog.Fields, []string{"session"}) || len(dialog.Footer.Right) != 1 || dialog.Footer.Right[0].Command != manifest.ID+".stop-selected" {
+		switch dialog.ID {
+		case "stop":
+			if !slices.Equal(dialog.Fields, []any{"session"}) || len(dialog.Footer.Right) != 1 || dialog.Footer.Right[0].Command != manifest.ID+".stop-selected" {
 				t.Fatal("Stop must operate only on the selected live session")
 			}
-		} else if !slices.Equal(dialog.Fields, []string{"app", "jvmArgs", "debugPort", "debugSuspend"}) {
-			t.Errorf("dialog %q has unexpected fields: %v", dialog.ID, dialog.Fields)
+		case "choose":
+			if len(dialog.Fields) != 3 || dialog.Fields[0] != "configuration" || dialog.Fields[1] != "jvmArgs" {
+				t.Errorf("wrong configure fields: %v", dialog.Fields)
+			}
+			last, ok := dialog.Fields[2].(map[string]any)
+			if !ok || last["command"] != manifest.ID+".configuration-info" {
+				t.Errorf("More options must inspect the selected configuration: %v", dialog.Fields)
+			}
+		case "manage":
+			if !slices.Equal(dialog.Fields, []any{"configurationSource", "launchName"}) || len(dialog.Footer.Right) != 3 {
+				t.Errorf("wrong manage fields: %v", dialog.Fields)
+			}
+		}
+		if dialog.ID != "stop" && dialog.Footer.Left.Command != manifest.ID+".edit-config" {
+			t.Errorf("dialog %q has no Edit configuration button", dialog.ID)
 		}
 		for _, target := range dialog.Footer.Right {
-			if !hasCommand(target.Command) || !strings.HasSuffix(target.Command, "-selected") {
-				t.Errorf("dialog %q does not target an application-specific action: %q", dialog.ID, target.Command)
+			if !hasCommand(target.Command) {
+				t.Errorf("dialog %q targets an unknown action: %q", dialog.ID, target.Command)
 			}
 		}
 	}

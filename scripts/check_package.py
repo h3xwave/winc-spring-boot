@@ -54,15 +54,18 @@ def check(archive_path, target, unpack):
             raise ValueError("CLI and manifest versions differ")
         (root / ".winc").mkdir()
         (root / ".winc/spring-boot-go.json").write_text(json.dumps({
-            "version": 1, "apps": [{"id": "demo", "label": "Demo", "module": ".", "mainClass": "demo.App"}]
+            "version": 1, "apps": [{"id": "demo", "label": "Demo", "module": ".", "mainClass": "demo.App"}],
+            "launchConfigurations": [{"id": "demo-local", "name": "Demo local", "app": "demo"}],
+            "defaultLaunch": "demo-local",
         }), encoding="utf-8")
         (root / "pom.xml").write_text("<project/>", encoding="utf-8")
-        action = next(i for i in packed["contributes"]["inputs"] if i["key"] == "app")["discover"]["command"]
+        action = next(i for i in packed["contributes"]["inputs"] if i["key"] == "configuration")["discover"]["command"]
         cmd = action["command"].replace('${plugin:dir}', str(unpack.resolve()))
         argv = [arg.replace('${project:root}', str(root)) for arg in action["args"]]
         output = subprocess.check_output([cmd, *argv], cwd=root, env=env, text=True)
-        if not any(line.split("\t", maxsplit=1)[0] == "demo" for line in output.splitlines()):
-            raise ValueError("packaged Winc discovery did not return the demo app")
+        choices = [line.split("\t", maxsplit=1)[0] for line in output.splitlines()]
+        if choices != ["launch:demo-local", "app:demo"]:
+            raise ValueError("packaged Winc discovery lost the named or original app selection")
 
 
 if __name__ == "__main__":

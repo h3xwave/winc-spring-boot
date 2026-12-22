@@ -92,7 +92,7 @@ func checkSessionPicker(t *testing.T, host *hostTask) {
 		if c.Command != "winc-spring-boot-go" || c.Cwd != "${project:root}" || c.Shell == nil || *c.Shell {
 			t.Fatalf("invalid manifest action %q: %+v", name, c)
 		}
-		r := strings.NewReplacer("${project:root}", root, "${input:app}", id, "${input:session}", token, "${input:jvmArgs}", "")
+		r := strings.NewReplacer("${project:root}", root, "${input:configuration}", "app:"+id, "${input:session}", token, "${input:jvmArgs}", "")
 		argv := slices.Clone(c.Args)
 		for i := range argv {
 			argv[i] = r.Replace(argv[i])

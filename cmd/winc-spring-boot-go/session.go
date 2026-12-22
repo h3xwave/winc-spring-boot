@@ -65,7 +65,17 @@ func sessionPath(dir, id string) string {
 
 // Keep the display ID separate from the lock: Windows opens the lock with
 // exclusive sharing. A fresh token prevents stale dialogs stopping a restart.
-type runningSession struct{ path, token, id string }
+type runningSession struct{ path, token, id, launchID string }
+
+func profileSessionPath(dir, id, instance string) string {
+	// Existing app IDs cannot contain NUL; do not alias their locks when a
+	// named configuration happens to have the same ID.
+	path := sessionPath(dir, "\x00"+id+"\x00"+instance)
+	if instance != "" {
+		path = filepath.Join(dir, "instance-"+filepath.Base(path))
+	}
+	return path
+}
 
 // Caller holds the workspace gate, so a new owner cannot replace an entry
 // between enumeration and a stop request. Stale metadata alone proves nothing.
@@ -86,6 +96,13 @@ func activeSessions(dir string) ([]runningSession, error) {
 		}
 		if lock != nil {
 			lock.Close()
+			// The workspace gate prevents a new launch from adopting this
+			// path between the ownership check and removal.
+			if strings.HasPrefix(entry.Name(), "instance-") {
+				_ = os.Remove(path + ".info")
+				_ = os.Remove(path + ".stop")
+				_ = os.Remove(path)
+			}
 			continue
 		}
 		meta, err := os.ReadFile(path + ".info")
@@ -95,13 +112,32 @@ func activeSessions(dir string) ([]runningSession, error) {
 		if err != nil {
 			return nil, err
 		}
-		token, id, ok := strings.Cut(string(meta), "\t")
-		if !ok || len(token) != 32 || strings.ContainsAny(token+id, "\t\r\n\x00") || sessionPath(dir, id) != path {
+		fields := strings.Split(string(meta), "\t")
+		if (len(fields) != 2 && len(fields) != 4) || len(fields[0]) != 32 ||
+			strings.ContainsAny(string(meta), "\r\n\x00") {
 			return nil, errors.New("invalid Spring Boot session metadata")
 		}
-		active = append(active, runningSession{path, token, id})
+		token, id := fields[0], fields[1]
+		var launchID string
+		expected := sessionPath(dir, id)
+		if len(fields) == 4 {
+			launchID = fields[2]
+			if !validSessionConfiguration(launchID, token, fields[3]) {
+				return nil, errors.New("invalid Spring Boot launch session metadata")
+			}
+			expected = profileSessionPath(dir, launchID, fields[3])
+		}
+		if expected != path {
+			return nil, errors.New("invalid Spring Boot session path")
+		}
+		active = append(active, runningSession{path, token, id, launchID})
+
 	}
 	return active, nil
+}
+
+func validSessionConfiguration(id, token, instance string) bool {
+	return launchID.MatchString(id) && (instance == "" || instance == token)
 }
 
 func listSessions(root string, out io.Writer) error {
@@ -196,35 +232,66 @@ func stopSession(ctx context.Context, root, id, token string, out io.Writer) err
 var errStopped = errors.New("stopped from Winc")
 
 func runSession(ctx context.Context, root, id string, out io.Writer, run func(context.Context) error) error {
+	return ownSession(ctx, root, id, launchConfiguration{}, out, run)
+}
+
+func ownSession(ctx context.Context, root, appID string, l launchConfiguration, out io.Writer, run func(context.Context) error) error {
 	dir, gate, err := sessionGate(root)
 	if err != nil {
 		return err
 	}
-	path := sessionPath(dir, id)
+	defer func() {
+		if gate != nil {
+			gate.Close()
+		}
+	}()
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return err
+	}
+	token := hex.EncodeToString(random[:])
+	path, label := sessionPath(dir, appID), appID
+	metadata := token + "\t" + label
+	if l.ID != "" {
+		instance := ""
+		if l.InstancePolicy == "parallel" {
+			instance = token
+		}
+		label = l.Name + " [" + l.ID + "]"
+		if instance != "" {
+			label += " #" + instance[:8]
+		}
+		path = profileSessionPath(dir, l.ID, instance)
+		metadata = token + "\t" + label + "\t" + l.ID + "\t" + instance
+		active, err := activeSessions(dir)
+		if err != nil {
+			return err
+		}
+		if instance == "" {
+			for _, session := range active {
+				if session.launchID == l.ID && (l.InstancePolicy == "single" || session.path != path) {
+					return fmt.Errorf("launch configuration %q is already running; stop it before starting again", l.ID)
+				}
+			}
+		}
+	}
 	lock, restarted, err := takeSession(ctx, path)
 	if err != nil {
-		gate.Close()
 		return err
 	}
 	defer lock.Close()
-	// A dead owner may have left a request. Clear it before releasing the gate.
+	// A dead owner may have left a request. Clear it before dropping the gate.
 	if err := os.Remove(path + ".stop"); err != nil && !errors.Is(err, os.ErrNotExist) {
-		gate.Close()
 		return err
 	}
-	var token [16]byte
-	if _, err := rand.Read(token[:]); err != nil {
-		gate.Close()
-		return err
-	}
-	if err := writeCache(path+".info", hex.EncodeToString(token[:])+"\t"+id); err != nil {
-		gate.Close()
+	if err := writeCache(path+".info", metadata); err != nil {
 		return err
 	}
 	defer os.Remove(path + ".info")
 	gate.Close()
+	gate = nil
 	if restarted {
-		fmt.Fprintf(out, "[Spring Boot] Restarting %s\n", id)
+		fmt.Fprintf(out, "[Spring Boot] Restarting %s\n", label)
 	}
 	ctx, cancel := context.WithCancelCause(context.WithValue(ctx, managedKey{}, true))
 	done := make(chan struct{})
