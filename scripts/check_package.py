@@ -18,7 +18,8 @@ def check(archive_path, target, unpack):
     with ZipFile(archive_path) as archive:
         # Explicit file allowlist: never extract an unexpected archive path.
         names = {"plugin.json", "LICENSE", "README.md", "README.zh-CN.md",
-                 "docs/windows-acceptance.md", entry}
+                 entry}
+        names.update(f.relative_to(ROOT).as_posix() for f in (ROOT / "docs").rglob("*.md"))
         names.update("locales/" + f.name for f in (ROOT / "locales").glob("*.json"))
         if sorted(archive.namelist()) != sorted(names):
             raise ValueError("archive file list does not match the package contract")

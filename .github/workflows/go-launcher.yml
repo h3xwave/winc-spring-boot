@@ -16,7 +16,7 @@ on:
       - 'README*.md'
       - 'tests/**'
       - 'scripts/**'
-      - 'docs/windows-acceptance.md'
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:

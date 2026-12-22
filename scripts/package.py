@@ -61,7 +61,7 @@ def main():
             zip_entry(archive, "plugin.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode())
             zip_entry(archive, "dist/" + name, exe.read_bytes(), 0o755)
             files = [*sorted((ROOT / "locales").glob("*.json")), ROOT / "README.md",
-                     ROOT / "README.zh-CN.md", ROOT / "LICENSE", ROOT / "docs/windows-acceptance.md"]
+                     ROOT / "README.zh-CN.md", ROOT / "LICENSE", *sorted((ROOT / "docs").rglob("*.md"))]
             for path in files:
                 zip_entry(archive, path.relative_to(ROOT).as_posix(), path.read_bytes())
     print(dest)
