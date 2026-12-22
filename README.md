@@ -1,4 +1,4 @@
-# Spring Boot (Go) 0.1.0
+# Spring Boot (Go)
 
 [简体中文](README.zh-CN.md)
 
@@ -7,22 +7,22 @@ Winc plugin `h3xwave.spring-boot-go` discovers and runs Spring Boot applications
 ## Installation
 
 1. Install Winc 0.3.978+ and JDK 17+ on Windows, Linux or macOS. Use a trusted project Wrapper or install Maven 3.x or Gradle (tested with 8.13). Set `JAVA_HOME` and `MAVEN_HOME` or use `PATH`. Wrapper errors do not fall back to system tools; Windows batch files require a local path without command metacharacters.
-2. Download the ZIP for your OS and CPU from [Releases](https://github.com/h3xwave/winc-spring-boot/releases) and extract it. Choose the named package, not **Source code**. Before a release, [main builds](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain) provide temporary, signed-in downloads. To build from source, use Go 1.23+ in the repository root: `go build -o ./dist/ ./cmd/winc-spring-boot-go`.
-3. Add the absolute `dist` directory to the `PATH` visible to Winc. On Linux and macOS, use `chmod +x dist/winc-spring-boot-go` if needed. Verify that `winc-spring-boot-go --version` reports `0.1.0`. The binary does not require Go at runtime.
-4. Enable **Plugins** under **Settings → Modules** if needed. In **Settings → Plugins → Add Plugin → Load Development Plugin**, choose the root folder containing `plugin.json`. Enable the plugin and approve the launcher. Only run trusted projects: build tools and Wrappers can execute project code.
+2. Download the ZIP for your OS and architecture from [Releases](https://github.com/h3xwave/winc-spring-boot/releases), not **Source code**. Match its SHA-256 to `SHA256SUMS` (Windows: `Get-FileHash .\package.zip -Algorithm SHA256`; Linux: `sha256sum`; macOS: `shasum -a 256`). Before the first release, the [main workflow](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain) provides temporary downloads when signed in: extract the named ZIP inside the Actions artifact.
+3. Extract the ZIP to a permanent folder. Open **Settings → Modules** to enable Plugins if needed; then **Settings → Plugins → Add Plugin → Load Development Plugin** and choose the folder containing `plugin.json`. Enable it and approve its scoped permissions. The packaged manifest resolves its own `dist/` launcher. **No launcher PATH change or Go installation is needed for local workspaces.** Build tools and Wrappers still need a working JDK; open only trusted projects.
+4. Verify the package with `.\dist\winc-spring-boot-go.exe --version` (Windows) or `./dist/winc-spring-boot-go --version` (Unix). Compare with the extracted manifest version. If your Unix extractor lost executable permissions, use `chmod +x dist/winc-spring-boot-go`.
 
-On macOS choose `ARM64` for Apple Silicon or `X64` for Intel. Builds are not Apple-notarized. Check the release checksum and follow macOS security prompts. GUI apps may not inherit your terminal's `PATH`. Homebrew Maven is supported; if necessary point `MAVEN_HOME` at `$(brew --prefix maven)/libexec`.
+Choose `darwin-arm64` for Apple Silicon, `darwin-amd64` for Intel. macOS builds are not notarized; follow the system security prompts. If Homebrew Maven is not detected, set `MAVEN_HOME` to `$(brew --prefix maven)/libexec`. Windows/Linux ARM64 ZIPs are cross-compiled; check the release notes for native test coverage.
 
-Installing by Git URL alone does **not** build or install the launcher. Install the matching binary as in steps 2–3, and restart Winc when changing `PATH`. Keep the extracted directory in place.
+A Git/source checkout is **not** a ready-to-install binary package. To create the same local bundle from source (Go 1.23+, Python 3), run e.g. `python scripts/package.py windows-amd64` and extract the resulting ZIP. The source manifest still supports an independently installed launcher on PATH; its plain `go build` reports `dev`. Bundled manifests use a local plugin path and do not transfer a binary to a remote workspace.
 
 With `mvnw` or `mvnw.cmd` at the workspace root, no system Maven is required. The first build may download Maven. Windows supports spaces and apostrophes in module paths. Some Wrappers (including Apache `only-script` 3.3.4) embed their own path in single-quoted PowerShell code; use a root path without apostrophes with those scripts.
 
-Maintainers: `main` pushes produce test artifacts. Push a `v` tag matching the manifest version on the approved commit to publish tested ZIPs and `SHA256SUMS` to Releases.
+Maintainers: read the [Windows release acceptance checklist](docs/windows-acceptance.md). The CI builds six ZIPs, verifies four native launchers, and publishes exactly those archives and SHA256SUMS **only** for a tag matching the source manifest version on the approved commit. A green build without a tag is not a release.
 
 ## Upgrading
 
-- From the Go preview: remove the development plugin pointing at `plugins/spring-boot-go/`, load the repository root, replace the launcher on `PATH` and restart Winc. Keep your existing version 1 project JSON.
-- The [original script plugin](https://github.com/h3xwave/winc-spring-boot/archive/refs/tags/v0.0.1.zip) has a different ID (`h3xwave.spring-boot`). To use it, extract the archive and load the folder containing its manifest. To switch to Go, disable that plugin and copy your main class, profiles, working directory and individual arguments into the example below. Settings and shortcuts are not imported.
+- From the Go preview: remove the development plugin pointing at `plugins/spring-boot-go/`, load the extracted package directory instead, and reload Winc. Keep your existing version 1 project JSON.
+- The [original script plugin](https://github.com/h3xwave/winc-spring-boot/archive/refs/tags/v0.0.1.zip) has a different ID (`h3xwave.spring-boot`, or `local.spring-boot` for some local copies). To use it, extract the archive and load the folder containing its manifest. To switch to Go, disable that plugin and copy your main class, profiles, working directory and individual arguments into the example below. Settings and shortcuts are not imported.
 
 ## Configure an application
 

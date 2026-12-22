@@ -1,4 +1,4 @@
-# Spring Boot（Go）0.1.0
+# Spring Boot（Go）
 
 [English](README.md)
 
@@ -7,22 +7,22 @@ Winc 插件 `h3xwave.spring-boot-go` 可发现并启动 Spring Boot 应用。打
 ## 安装
 
 1. 在 Windows、Linux 或 macOS 上安装 Winc 0.3.978+、JDK 17+。优先使用可信项目根目录的 Wrapper，否则使用已安装的 Maven 3.x 或 Gradle（已测 8.13）。配置 `JAVA_HOME`、`MAVEN_HOME` 或 `PATH`。Wrapper 失败不回退；Windows 批处理需使用不含命令特殊字符的本地路径。
-2. 从 [Releases](https://github.com/h3xwave/winc-spring-boot/releases) 选择对应系统和 CPU 架构的插件 ZIP 并解压，不要下载 **Source code**。正式发布前，可登录 GitHub 下载 [main 分支临时构建](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain)。也可使用 Go 1.23+ 在仓库根目录执行 `go build -o ./dist/ ./cmd/winc-spring-boot-go`。
-3. 将 `dist` 目录的绝对路径加入 Winc 能读取的 `PATH`。Linux 和 macOS 下如有需要，执行 `chmod +x dist/winc-spring-boot-go`。用 `winc-spring-boot-go --version` 确认版本为 `0.1.0`。运行已构建的启动器不需要安装 Go。
-4. 如未启用插件模块，先在「设置 → 模块」中开启。在「设置 → 插件 → 添加插件 → 加载开发插件」中选择包含 `plugin.json` 的根目录，启用插件并批准运行启动器。只在信任的项目中运行，构建工具和 Wrapper 可以执行项目中的代码。
+2. 在 [Releases](https://github.com/h3xwave/winc-spring-boot/releases) 选择与系统、架构匹配的 ZIP，不要选 **Source code**。对照 `SHA256SUMS` 校验：Windows 用 `Get-FileHash .\package.zip -Algorithm SHA256`，Linux 用 `sha256sum`，macOS 用 `shasum -a 256`。尚未首发时，可登录 GitHub 下载 [main 构建产物](https://github.com/h3xwave/winc-spring-boot/actions/workflows/go-launcher.yml?query=branch%3Amain)，取出产物内同名平台的 ZIP 再解压。
+3. 解压到固定目录。必要时在「设置 → 模块」启用插件，再到「设置 → 插件 → 添加插件 → 加载开发插件」选择包含 `plugin.json` 的目录，启用并批准所列权限。发布包的清单直接调用同包 `dist/` 下的启动器。**本地工作区不用把启动器放进系统 PATH，也不用安装 Go。** 构建工具仍需可用的 JDK；只打开可信项目。
+4. Windows 在解压目录运行 `.\dist\winc-spring-boot-go.exe --version`，Unix 运行 `./dist/winc-spring-boot-go --version`，输出应与清单版本相同。Unix 解压工具未保留执行权限时，运行 `chmod +x dist/winc-spring-boot-go`。
 
-macOS：Apple Silicon 选 `ARM64`，Intel 选 `X64`。构建产物未经 Apple 公证，请核对发布校验和并遵循系统安全提示。图形应用不一定继承终端的 `PATH`。支持 Homebrew 的 Maven 布局，必要时将 `MAVEN_HOME` 指向 `$(brew --prefix maven)/libexec`。
+Apple Silicon 选 `darwin-arm64`，Intel Mac 选 `darwin-amd64`。macOS 包未经 Apple 公证，请遵循系统安全提示；必要时将 `MAVEN_HOME` 指向 `$(brew --prefix maven)/libexec`。Windows/Linux ARM64 为交叉构建，原生验收情况以发布说明为准。
 
-仅通过 Git URL 安装**不会**构建启动器或将它加入 `PATH`。仍需按第 2、3 步安装同版本的二进制文件，保留解压目录，修改 `PATH` 后重启 Winc。
+Git URL 或源码本身不是二进制包。自行构建时需 Go 1.23+ 和 Python 3，例如 `python scripts/package.py windows-amd64` 后解压产物。源码清单仍可使用 PATH 中独立安装的启动器；普通 `go build` 的版本显示为 `dev`。发布包内的启动器只面向本地工作区，不会传送到远程主机。
 
 工作区根目录有 `mvnw` 或 `mvnw.cmd` 时无需全局安装 Maven，首次构建可能下载 Maven。Windows 支持模块路径中的空格和单引号。部分 Wrapper（例如 Apache `only-script` 3.3.4）将自身路径插入 PowerShell 单引号字符串；使用这些脚本时，工作区根路径不能包含单引号。
 
-维护者：推送到 `main` 会自动生成测试产物。在审核通过的提交上推送与清单版本一致的 `v` 标签，所有平台测试通过后，工作流将 ZIP 包和 `SHA256SUMS` 发布到 Releases。
+维护者：按 [Windows 真机验收清单](docs/windows-acceptance.md) 验收。CI 生成六个架构包，在四个原生环境验证；仅在已审提交上推送与源清单版本相符的标签时发布同一批 ZIP 和校验和。普通 CI 通过不会自动发布。
 
 ## 升级与回退
 
-- Go 预览版用户：移除指向 `plugins/spring-boot-go/` 的开发插件路径，重新加载仓库根目录，替换 `PATH` 中的启动器并重启 Winc。可保留现有格式号为 `1` 的项目 JSON。
-- [原脚本插件固定下载](https://github.com/h3xwave/winc-spring-boot/archive/refs/tags/v0.0.1.zip)使用不同的 ID（`h3xwave.spring-boot`）。如需回退，请解压后加载含清单的目录。切换到 Go 版时请停用脚本插件，按下面的示例手工填写主类、Profile、工作目录和逐项参数。不会导入原设置和快捷键。
+- Go 预览版用户：移除指向 `plugins/spring-boot-go/` 的开发插件路径，改为加载已解压的整包目录并重新载入 Winc。可保留现有格式号为 `1` 的项目 JSON。
+- [原脚本插件固定下载](https://github.com/h3xwave/winc-spring-boot/archive/refs/tags/v0.0.1.zip)使用不同的 ID（`h3xwave.spring-boot`，部分本地版本为 `local.spring-boot`）。如需回退，请解压后加载含清单的目录。切换到 Go 版时请停用脚本插件，按下面的示例手工填写主类、Profile、工作目录和逐项参数。不会导入原设置和快捷键。
 
 ## 配置应用
 
