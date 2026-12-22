@@ -15,15 +15,21 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), launcherSignals...)
-	defer stop()
-	if err := runCLI(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "winc-spring-boot-go:", err)
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() > 0 {
-			os.Exit(exit.ExitCode())
-		}
-		os.Exit(1)
+	status := platformEntry(ctx, os.Args[1:])
+	stop()
+	os.Exit(status)
+}
+
+func reportExit(err error) int {
+	if err == nil {
+		return 0
 	}
+	fmt.Fprintln(os.Stderr, "winc-spring-boot-go:", err)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() > 0 {
+		return exit.ExitCode()
+	}
+	return 1
 }
 
 func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) error {

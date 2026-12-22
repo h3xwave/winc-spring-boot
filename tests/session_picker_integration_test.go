@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -20,6 +21,17 @@ import (
 
 // Exercise the manifest and real launcher/JVMs, not Winc's GUI or Gradle itself.
 func TestSessionPicker(t *testing.T) {
+	checkSessionPicker(t, nil)
+}
+
+// An optional host starts A in its own Winc-style task group and ends the
+// group instead of issuing the plugin Stop action. B always uses plugin Stop.
+type hostTask struct {
+	prepare func(*exec.Cmd)
+	end     func(*exec.Cmd) error
+}
+
+func checkSessionPicker(t *testing.T, host *hostTask) {
 	type action struct {
 		ID, Command, Cwd, In string
 		Shell                *bool
@@ -111,6 +123,9 @@ public class Probe {
 	write(t, root, config, `{"version":1,"apps":[{"id":"A","mainClass":"Probe"},`+appB+`]}`)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
+	var taskA *exec.Cmd
+	var hostPipes []io.Closer
+	hostEnded := false
 	start := func(id string) net.Conn {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, binary, args("run-selected", id, "")...)
@@ -119,11 +134,21 @@ public class Probe {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if id == "A" && host != nil {
+			host.prepare(cmd)
+			taskA = cmd
+			cmd.Stderr = nil
+			stderr, err := cmd.StderrPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			hostPipes = []io.Closer{out, stderr}
+		}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := cmd.Wait(); err != nil {
+			if err := cmd.Wait(); err != nil && !(cmd == taskA && hostEnded) {
 				t.Errorf("%s launcher: %v", id, err)
 			}
 		})
@@ -174,16 +199,56 @@ public class Probe {
 	}
 	stop := func(id string, conn net.Conn) {
 		t.Helper()
-		run(t, root, binary, args("stop-selected", "", tokens[id])...)
+		if host != nil && id == "A" {
+			// The host also drops the capture pipes when cancelling. Do
+			// not keep them open on behalf of the owner being tested.
+			for _, pipe := range hostPipes {
+				pipe.Close()
+			}
+			if err := host.end(taskA); err != nil {
+				t.Fatal(err)
+			}
+			hostEnded = true
+		} else {
+			run(t, root, binary, args("stop-selected", "", tokens[id])...)
+		}
 		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		if _, err := conn.Read(make([]byte, 1)); err == nil || os.IsTimeout(err) {
 			t.Fatalf("%s still serving: %v", id, err)
 		}
 	}
 	stop("A", a)
+	if host != nil {
+		// An orphan must not keep A's port or lock. Kernel teardown and
+		// releasing the session lock are asynchronous on this host path.
+		until := time.Now().Add(5 * time.Second)
+		for {
+			listener, err := net.Listen("tcp4", a.RemoteAddr().String())
+			if err == nil {
+				listener.Close()
+				if strings.TrimSpace(picker()) == tokens["B"]+"\tB" {
+					break
+				}
+			}
+			if time.Now().After(until) {
+				t.Fatalf("A's port or session still held: %v", err)
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+	}
 	ping(b, 'B')
 	stop("B", b)
 	if got := strings.TrimSpace(picker()); got != "" {
 		t.Fatalf("stale sessions: %s", got)
+	}
+
+	// Normal owner exit, including a nonzero build result, must reach the proxy.
+	write(t, root, "gradlew", "#!/bin/sh\nexit 37\n")
+	write(t, root, "gradlew.bat", "@exit /b 37\r\n")
+	cmd := exec.CommandContext(ctx, binary, args("run-selected", "B", "")...)
+	cmd.Dir = root
+	var exit *exec.ExitError
+	if err := cmd.Run(); !errors.As(err, &exit) || exit.ExitCode() != 37 {
+		t.Fatalf("lost build exit code 37: %v", err)
 	}
 }
