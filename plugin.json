@@ -162,8 +162,7 @@
         "when": {
           "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
         },
-        "output": "popup",
-        "save": "all"
+        "output": "popup"
       },
       {
         "id": "new-configuration",
