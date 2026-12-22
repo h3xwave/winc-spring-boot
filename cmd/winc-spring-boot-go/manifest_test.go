@@ -147,12 +147,22 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 		})
 	}
-	for _, mode := range []string{"run", "reuse", "debug", "compile-reload"} {
+	for _, mode := range []string{"run", "debug", "compile-reload"} {
 		if !commands[mode] || !commands[mode+"-selected"] {
 			t.Errorf("incomplete Winc commands for %q", mode)
 		}
 	}
 
+	if commands["reuse"] || commands["reuse-selected"] || modes["reuse"] {
+		t.Fatal("fast restart is CLI-only")
+	}
+	var toolbar []string
+	for _, button := range manifest.Contributes.Buttons {
+		toolbar = append(toolbar, button.Command)
+	}
+	if !slices.Equal(toolbar, []string{manifest.ID + ".run", manifest.ID + ".debug", "dialog:" + manifest.ID + ".choose"}) {
+		t.Fatalf("unexpected toolbar: %v", toolbar)
+	}
 	dialogs := make(map[string]bool)
 	hasCommand := func(target string) bool {
 		id, found := strings.CutPrefix(target, manifest.ID+".")
