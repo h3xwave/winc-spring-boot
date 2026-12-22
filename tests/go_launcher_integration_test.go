@@ -271,7 +271,7 @@ func TestGoLauncher(t *testing.T) {
 }
 
 func checkManagedRestart(t *testing.T, root, binary string) {
-	// Drive independent launcher processes, just as separate Winc clicks do.
+	// CLI-only check: integrated terminal reuse is controlled by Winc.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	defer func() { _ = exec.Command(binary, "stop", "--root", root, "--app", "app").Run() }()

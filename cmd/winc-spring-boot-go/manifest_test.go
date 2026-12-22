@@ -16,6 +16,9 @@ type manifestAction struct {
 	Command string
 	Args    []string
 	CWD     string
+	Where   any // Buttons have one location, menus can have several.
+	In      string
+	Output  string
 	Shell   bool
 	When    struct {
 		ProjectFiles []string
@@ -34,6 +37,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 			Commands, Buttons, Menus, Keybindings []manifestAction
 			Inputs                                []struct {
 				Key      string
+				Remember *bool
 				Discover struct{ Command manifestAction }
 			}
 			Dialogs []struct {
@@ -63,6 +67,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 	const appID = "alternate"
 	substitutions := strings.NewReplacer(
 		"${project:root}", root, "${file:path}", file, "${input:app}", appID,
+		"${input:session}", "active-instance",
 		"${setting:debugPort}", "5105", "${setting:debugSuspend}", "true",
 	)
 	modes := make(map[string]bool)
@@ -105,7 +110,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 			t.Errorf("missing manifest setting %q", key)
 		}
 	}
-	var picker bool
+	var picker, sessions bool
 	for _, input := range manifest.Contributes.Inputs {
 		if input.Key == "app" {
 			picker = true
@@ -113,9 +118,15 @@ func TestWincManifestCLIContract(t *testing.T) {
 				t.Fatalf("picker does not run discover: %+v", r)
 			}
 		}
+		if input.Key == "session" {
+			sessions = true
+			if r := parse(t, input.Discover.Command); r.mode != "sessions" || input.Remember == nil || *input.Remember {
+				t.Fatal("stop must discover live sessions without remembering a past selection")
+			}
+		}
 	}
-	if !picker {
-		t.Fatal("missing application picker")
+	if !picker || !sessions {
+		t.Fatal("missing application or session picker")
 	}
 
 	checkProjectFiles := func(t *testing.T, action manifestAction) {
@@ -138,10 +149,12 @@ func TestWincManifestCLIContract(t *testing.T) {
 			want := invocation{mode: mode, root: root, activeFile: file}
 			want.managed = mode == "run" || mode == "debug"
 			if mode == "stop" {
-				want.activeFile = ""
-			}
-			if selected {
+				want.activeFile, want.session = "", "active-instance"
+			} else if selected {
 				want.activeFile, want.appID = "", appID
+			}
+			if selected && (command.In != "background" || command.Output != "notify") {
+				t.Fatal("Winc reuses terminal slots by command ID, not by application")
 			}
 			if mode == "debug" {
 				want.port, want.suspend = 5105, true
@@ -151,7 +164,7 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 		})
 	}
-	for _, mode := range []string{"run", "debug", "stop", "compile-reload"} {
+	for _, mode := range []string{"run", "debug", "compile-reload"} {
 		if !commands[mode] || !commands[mode+"-selected"] {
 			t.Errorf("incomplete Winc commands for %q", mode)
 		}
@@ -162,9 +175,11 @@ func TestWincManifestCLIContract(t *testing.T) {
 	}
 	var toolbar []string
 	for _, button := range manifest.Contributes.Buttons {
-		toolbar = append(toolbar, button.Command)
+		if button.Where == "toolbar" {
+			toolbar = append(toolbar, button.Command)
+		}
 	}
-	if !slices.Equal(toolbar, []string{manifest.ID + ".run", manifest.ID + ".debug", "dialog:" + manifest.ID + ".choose", manifest.ID + ".stop"}) {
+	if !slices.Equal(toolbar, []string{manifest.ID + ".run", manifest.ID + ".debug", "dialog:" + manifest.ID + ".choose", "dialog:" + manifest.ID + ".stop"}) {
 		t.Fatalf("unexpected toolbar: %v", toolbar)
 	}
 	dialogs := make(map[string]bool)
@@ -174,7 +189,11 @@ func TestWincManifestCLIContract(t *testing.T) {
 	}
 	for _, dialog := range manifest.Contributes.Dialogs {
 		dialogs[dialog.ID] = true
-		if !slices.Contains(dialog.Fields, "app") {
+		if dialog.ID == "stop" {
+			if !slices.Equal(dialog.Fields, []string{"session"}) || len(dialog.Footer.Right) != 1 || dialog.Footer.Right[0].Command != manifest.ID+".stop-selected" {
+				t.Fatal("Stop must operate only on the selected live session")
+			}
+		} else if !slices.Contains(dialog.Fields, "app") {
 			t.Errorf("dialog %q does not provide an application ID", dialog.ID)
 		}
 		for _, target := range dialog.Footer.Right {
