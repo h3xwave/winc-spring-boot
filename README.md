@@ -74,6 +74,16 @@ Maven compiles the reactor and exports the runtime classpath. Only `system` depe
 
 The launcher checks the selected source and the existence of its compiled class. Existence alone does not guarantee that Maven recompiled it in this run. Set `mainSource` to a module-relative Java or Kotlin file for nonstandard source paths.
 
+### Diagnostics, one test class and build timings
+
+In a Maven workspace, right-click a saved Java test (file tree, tab or editor) and select **Maven: Run current test class**. The CLI equivalent is `winc-spring-boot-go test-class --root . --file path/to/Test.java`. It uses the declared package plus the source filename, not the currently selected Spring application. Maven builds the test module and its required modules in the root reactor, with a fully qualified Surefire filter; it never issues `install` or starts Spring. Standard `src/test/java` is supported. In a multi-module project the launcher checks for a fresh standard Surefire XML report under the selected module's `target/surefire-reports`; nonstandard or disabled XML reporting cannot be confirmed by this action. A similarly named test with a different package does not match.
+
+Maven and javac file/line diagnostics from these commands can be opened through Winc's terminal links or Problems view. Bare JVM frames such as `App.java:12` do not identify a module; the plugin does not guess their source across modules.
+
+Normal Run collects the selected **effective project** and compiles its dependencies from the same reactor root with the same profiles. The model is not just the output directory: it also controls resource filters, source roots and system dependencies. To measure the stages, set `WINC_MAVEN_TIMINGS=1` in Winc's environment; normal Run/Debug prints the model lookup and compile/classpath times separately. Per-run module classpath exports are removed before the application starts, including cleanup after failed compilation.
+
+The default is Maven Wrapper first, then the installed Maven. To opt in to an installed native Apache Maven Daemon client, put `mvnd` (Windows: `mvnd.exe`) on PATH and set `WINC_MAVEN_RUNNER=mvnd` before starting Winc. This explicitly overrides the Wrapper for Maven commands; a missing client is an error, not a silent fallback. The Maven daemon is a build service shared by its own clients, not an application listed by the plugin's Stop picker. Warm and cold timings differ; benchmark your own reactor rather than assuming a fixed speedup.
+
 ## Gradle
 
 With no root POM, Gradle builds use `gradlew` or `gradle` and the selected module's `bootRun` (`JavaExec`) or `classes`. Use the module directory, not its task path. Leave `workingDirectory` unset to keep the task's own working directory.

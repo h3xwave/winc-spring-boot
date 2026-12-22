@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 const (
@@ -21,7 +22,7 @@ const (
 
 type tools struct {
 	java, javaHome, mavenHome, classworlds string
-	wrapper                                string
+	wrapper, mvnd                          string
 	wrapperNeedsShell                      bool
 }
 
@@ -43,6 +44,22 @@ func binaries(root string) (tools, error) {
 		}
 	} else if t.java, err = exec.LookPath(javaName); err != nil {
 		return t, fmt.Errorf("install a JDK or set JAVA_HOME: %w", err)
+	}
+	// Opt in explicitly: installing mvnd never silently overrides a pinned wrapper.
+	switch runner := os.Getenv("WINC_MAVEN_RUNNER"); runner {
+	case "", "maven":
+	case "mvnd":
+		name := "mvnd"
+		if runtime.GOOS == "windows" {
+			name = "mvnd.exe"
+		}
+		t.mvnd, err = exec.LookPath(name)
+		if err != nil {
+			return t, fmt.Errorf("WINC_MAVEN_RUNNER=mvnd: install %s on PATH: %w", name, err)
+		}
+		return t, nil
+	default:
+		return t, fmt.Errorf("unknown WINC_MAVEN_RUNNER %q; use maven or mvnd", runner)
 	}
 	// Only an absent wrapper permits global Maven, not a broken symlink.
 	wrapper := filepath.Join(root, wrapperName)
@@ -115,8 +132,8 @@ type maven struct {
 
 func newMaven(t tools, root string, stdout, stderr io.Writer) (maven, error) {
 	m := maven{tools: t, root: root, stdout: stdout, stderr: stderr}
-	if t.wrapper != "" {
-		return m, nil // The wrapper owns JVM and Maven option parsing.
+	if t.wrapper != "" || t.mvnd != "" {
+		return m, nil // The external launcher owns option parsing.
 	}
 	jvmFile := filepath.Join(root, ".mvn", "jvm.config")
 	b, err := os.ReadFile(jvmFile)
@@ -152,6 +169,8 @@ func (m maven) command(ctx context.Context, args ...string) error {
 	env := m.environment()
 	var cmd *exec.Cmd
 	switch {
+	case m.mvnd != "":
+		cmd = exec.CommandContext(ctx, m.mvnd, args...)
 	case m.wrapper == "":
 		cmd = m.bootstrap(ctx, args)
 	case runtime.GOOS == "windows":
@@ -329,11 +348,12 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 	// classpath goal run together. Separate per-run files avoid reusing old JAR
 	// lists or mixing exports from simultaneous calls.
 	export := "." + filepath.Base(temp) + ".classpath"
-	defer cleanReactorExports(root, export)
+	modelStart := time.Now()
 	model, err := m.effectiveModel(ctx, module, temp, profile)
 	if err != nil {
 		return err
 	}
+	modelElapsed := time.Since(modelStart)
 	if cacheErr == nil {
 		roots := []string{model.Source}
 		for _, resource := range model.Resources {
@@ -341,7 +361,15 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 		}
 		cacheErr = cache.beforeCompile(app, roots...)
 	}
+	compileStart := time.Now()
 	runtimeCP, err := m.compileClasspath(ctx, module, export, build)
+	compileElapsed := time.Since(compileStart)
+	// Exported classpaths are no longer needed once read, even on an error.
+	// Never wait for a potentially long-lived JVM to exit to remove them.
+	cleanReactorExports(root, export)
+	if os.Getenv("WINC_MAVEN_TIMINGS") == "1" {
+		fmt.Fprintf(stderr, "[Spring Boot] Maven model=%s compile+classpath=%s\n", modelElapsed.Round(time.Millisecond), compileElapsed.Round(time.Millisecond))
+	}
 	if err != nil {
 		return err
 	}
@@ -388,7 +416,16 @@ func launch(ctx context.Context, root string, app app, mode string, stdout, stde
 func (m maven) effectiveModel(ctx context.Context, module, temp string, profiles []string) (effectiveProject, error) {
 	var model effectiveProject
 	outputFile := filepath.Join(temp, "project.xml")
-	evaluate := append([]string{"-N", "-f", filepath.Join(module, "pom.xml")}, profiles...)
+	evaluate := []string{"-N"}
+	if !samePath(m.root, module) {
+		rel, err := filepath.Rel(m.root, module)
+		if err != nil {
+			return model, err
+		}
+		// Start at the same reactor root as compile; evaluate only this module.
+		evaluate = []string{"-pl", "./" + filepath.ToSlash(rel)}
+	}
+	evaluate = append(evaluate, profiles...)
 	evaluate = append(evaluate, outputGoal, "-Dexpression=project", "-Doutput="+outputFile)
 	if err := m.command(ctx, evaluate...); err != nil {
 		return model, fmt.Errorf("Maven project lookup failed: %w", err)

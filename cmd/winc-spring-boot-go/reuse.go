@@ -85,7 +85,7 @@ func hashFile(h hash.Hash, path string) error {
 func (c *reuseCache) buildInputs(resolvedTools tools, a app, modules *[]string) (string, error) {
 	h := sha256.New()
 	c.activationUnsupported = false
-	fmt.Fprintf(h, "v5 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, resolvedTools.java, resolvedTools.javaHome, resolvedTools.mavenHome, resolvedTools.classworlds, resolvedTools.wrapper})
+	fmt.Fprintf(h, "v5 %q\n", []string{c.root, a.ID, a.Module, a.MainClass, a.MainSource, resolvedTools.java, resolvedTools.javaHome, resolvedTools.mavenHome, resolvedTools.classworlds, resolvedTools.wrapper, resolvedTools.mvnd})
 	fmt.Fprintf(h, "%q\n", a.MavenProfiles)
 	for _, key := range []string{"MAVEN_ARGS", "MAVEN_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"} {
 		fmt.Fprintf(h, "%q\n", os.Getenv(key))
@@ -103,6 +103,20 @@ func (c *reuseCache) buildInputs(resolvedTools tools, a app, modules *[]string) 
 	}
 	stamp(h, resolvedTools.java, java)
 	configs := []string{filepath.Join(home, ".m2", "settings.xml"), filepath.Join(home, ".m2", "toolchains.xml")}
+	if resolvedTools.mvnd != "" {
+		st, err := os.Stat(resolvedTools.mvnd)
+		if err != nil {
+			return "", err
+		}
+		stamp(h, resolvedTools.mvnd, st)
+		configs = append(configs, filepath.Join(home, ".m2", "mvnd.properties"))
+		for _, key := range []string{"MVND_HOME", "MVND_OPTS", "MVND_PROPERTIES_PATH"} {
+			fmt.Fprintf(h, "%q\n", os.Getenv(key))
+		}
+		if path := os.Getenv("MVND_PROPERTIES_PATH"); path != "" {
+			configs = append(configs, path)
+		}
+	}
 	if a.MainSource != "" && !strings.HasPrefix(filepath.ToSlash(a.MainSource), "src/main/") {
 		configs = append(configs, filepath.Join(c.root, a.Module, a.MainSource))
 	}

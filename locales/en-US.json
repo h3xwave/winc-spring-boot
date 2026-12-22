@@ -1,4 +1,5 @@
 {
+  "command.testClass": "Maven: Run current test class",
   "plugin.name": "Spring Boot (Go)",
   "plugin.description": "Discover, run and debug Maven and Gradle Spring Boot apps.",
   "input.app": "Choose application",

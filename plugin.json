@@ -14,6 +14,7 @@
     "macos"
   ],
   "permissions": [
+    { "kind": "process", "command": "winc-spring-boot-go", "args": ["test-class"] },
     {
       "kind": "process",
       "command": "winc-spring-boot-go",
@@ -55,6 +56,12 @@
       ]
     }
   ],
+  "problemPatterns": {
+    "mavenCompile": [
+      { "regexp": "^\\[(ERROR|WARNING)\\] (.+?\\.(?:java|kt)):\\[([0-9]+),\\s*([0-9]+)\\]\\s*(.+)$", "severity": 1, "file": 2, "line": 3, "column": 4, "message": 5 },
+      { "regexp": "^(.+?\\.java):([0-9]+): (error|warning): (.+)$", "file": 1, "line": 2, "severity": 3, "message": 4 }
+    ]
+  },
   "contributes": {
     "inputs": [
       {
@@ -102,6 +109,13 @@
     ],
     "commands": [
       {
+        "id": "test-class", "title": "%command.testClass%", "command": "winc-spring-boot-go",
+        "shell": false, "args": ["test-class", "--root", "${project:root}", "--file=${file:path}"],
+        "cwd": "${project:root}", "in": "terminal", "save": "all",
+        "problemPattern": "mavenCompile",
+        "when": { "projectFiles": ["pom.xml"], "extensions": ["java"] }
+      },
+      {
         "id": "run",
         "title": "%command.run%",
         "shell": false,
@@ -116,6 +130,7 @@
         "cwd": "${project:root}",
         "in": "terminal",
         "save": "all",
+        "problemPattern": "mavenCompile",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -145,6 +160,7 @@
         "in": "background",
         "output": "notify",
         "save": "all",
+        "problemPattern": "mavenCompile",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -173,6 +189,7 @@
         "cwd": "${project:root}",
         "in": "terminal",
         "save": "all",
+        "problemPattern": "mavenCompile",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -204,6 +221,7 @@
         "in": "background",
         "output": "notify",
         "save": "all",
+        "problemPattern": "mavenCompile",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -249,6 +267,7 @@
         "cwd": "${project:root}",
         "in": "background",
         "save": "all",
+        "problemPattern": "mavenCompile",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -276,6 +295,7 @@
         "cwd": "${project:root}",
         "in": "background",
         "save": "all",
+        "problemPattern": "mavenCompile",
         "when": {
           "projectFiles": [
             ".winc/spring-boot-go.json",
@@ -415,6 +435,11 @@
       }
     ],
     "menus": [
+      {
+        "where": ["file", "tab", "editor"], "title": "%command.testClass%",
+        "command": "h3xwave.spring-boot-go.test-class",
+        "when": { "projectFiles": ["pom.xml"], "extensions": ["java"] }
+      },
       {
         "command": "h3xwave.spring-boot-go.run",
         "where": [
