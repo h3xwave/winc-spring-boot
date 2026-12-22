@@ -110,7 +110,10 @@ func gradleLaunch(ctx context.Context, root string, a app, mode string, stdout, 
 	}
 	// Application environment is transferred in a private temporary file, not
 	// as Gradle build or daemon environment variables.
-	runtimeEnv := a.Env
+	var runtimeEnv map[string]string
+	if mode != "compile-reload" {
+		runtimeEnv = a.Env
+	}
 	a.Env = nil
 	if a.JavaHome != "" {
 		if _, err := resolveJava(a.JavaHome); err != nil {

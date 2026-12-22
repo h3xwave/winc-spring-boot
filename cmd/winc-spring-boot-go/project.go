@@ -40,7 +40,7 @@ type app struct {
 	Profiles         []string `json:"profiles,omitempty"`
 	MavenProfiles    []string `json:"mavenProfiles,omitempty"`
 	JVMArgs          []string `json:"jvmArgs,omitempty"`
-	Args             []string `json:"args,omitempty"`
+	Args             []string `json:"args"`
 }
 
 func readConfig(file string, p *project) error {

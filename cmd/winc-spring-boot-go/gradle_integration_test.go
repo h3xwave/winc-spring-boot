@@ -52,6 +52,7 @@ project(':service').projectDir = file('apps/my app')`)
     apply plugin: 'java'
     tasks.register('bootRun', JavaExec) {
         mainClass = 'wrong.Default'
+        args 'project-argument'
         workingDir rootProject.file('project cwd')
         classpath = sourceSets.main.runtimeClasspath
         dependsOn 'prepareLaunch'
@@ -166,6 +167,13 @@ public class App {
 	out := launch("debug", false, "Listening for transport dt_socket", "APP=ROOT|project cwd|")
 	if strings.Count(out, "APP=") != 1 {
 		t.Fatalf("root task selected more than one app:\n%s", out)
+	}
+	// Null preserves the project task arguments; explicit [] clears them.
+	a.Args = nil
+	launch("reuse", false, "project-argument")
+	a.Args = []string{}
+	if output := launch("reuse", false, "APP=ROOT|"); strings.Contains(output, "project-argument") {
+		t.Fatal("explicit empty args inherited the project defaults")
 	}
 	// No Java plugin, local sources or sourceSets in :binary. Only its task
 	// classpath knows how to build and load the application JAR.
