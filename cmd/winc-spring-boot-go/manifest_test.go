@@ -22,6 +22,7 @@ type manifestAction struct {
 	Shell   bool
 	When    struct {
 		ProjectFiles []string
+		Extensions   []string
 	}
 }
 
@@ -154,6 +155,16 @@ func TestWincManifestCLIContract(t *testing.T) {
 			}
 			return
 		}
+		switch action.ID {
+		case "edit-config", "configuration-info", "new-configuration", "copy-configuration", "default-configuration":
+			if len(action.When.Extensions) != 0 {
+				t.Errorf("workspace action %q must not depend on the current file type", action.ID)
+			}
+		}
+		if action.Command == "dialog:"+manifest.ID+".manage" && len(action.When.Extensions) != 0 {
+			t.Fatal("the project menu must not depend on the current file type")
+		}
+
 		for _, name := range []string{configFile, "pom.xml", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"} {
 			if !slices.Contains(action.When.ProjectFiles, name) {
 				t.Errorf("Winc action %q / %q cannot match a project with only %q: %v", action.ID, action.Command, name, action.When.ProjectFiles)

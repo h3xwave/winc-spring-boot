@@ -100,10 +100,12 @@ applications or the Maven settings section.
 - `instancePolicy: "restart"` (default) replaces the prior managed instance of
   the same configuration; `"single"` refuses a second start and keeps the
   first; `"parallel"` creates independently stoppable instances. These rules
-  apply to managed starts (Winc or CLI `--managed`). Configure distinct
-  runtime/Debug ports where needed and shared-module outputs are not isolated:
-  do not simultaneously build divergent JDK/Maven profiles into the same
-  output folders. The usual Winc background time limit still applies.
+  apply to **Configure → Run / Debug** or separate CLI processes with
+  `--managed`. Direct toolbar commands may first replace their existing Winc
+  terminal before the launcher sees the new request; use Configure for
+  `single` or `parallel`. Configure distinct runtime/Debug ports. Build outputs
+  are shared: do not simultaneously build divergent JDK/Maven profiles into the
+  same output folders. The usual Winc background time limit still applies.
 
 CLI equivalents: `configurations --root .`, `run --root . --configuration
 launch:admin-local`, `debug --root . --configuration launch:admin-replay`.

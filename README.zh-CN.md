@@ -26,7 +26,7 @@ Git URL 或源码本身不是二进制包。自行构建时需 Go 1.23+ 和 Pyth
 
 ## 配置应用
 
-同一个主类的多套运行参数可保存为[命名启动方案](docs/launch-configurations.md)。
+同一个主类的多套运行参数可保存为[命名启动方案](docs/launch-configurations.md)。要使用「单实例拒绝重复」或「并行实例」策略，从配置弹窗或独立 CLI 入口启动，不要用会复用终端的工具栏直接启动。
 
 如需定制，在工作区根目录创建 `.winc/spring-boot-go.json`，参考[配置示例](README.md#configure-an-application)修改模块、主类和参数。此文件会取代自动扫描。`version` 是项目配置格式号，填 `1`。根模块的 `module` 填 `"."`；路径相对工作区根目录。每条 JVM 或应用参数占一个 JSON 数组元素。
 

@@ -122,10 +122,13 @@ func (p project) selectConfiguration(choice, appID, file string) (app, launchCon
 	} else if choice != "" {
 		return app{}, l, errors.New("configuration selection must be launch:<id> or app:<id>")
 	}
-	if choice == "" && appID == "" && file == "" {
+	var fallback launchConfiguration
+	if choice == "" && appID == "" {
 		if found, ok := p.findLaunch(p.DefaultLaunch); ok {
-			l = found
-			appID = l.App
+			fallback = found
+			// Keep selectApp's source and module resolution. Only change the
+			// fallback (including ambiguous entries in a known module).
+			p.DefaultApp = found.App
 		}
 	}
 	a, err := p.selectApp(appID, file)
@@ -134,10 +137,8 @@ func (p project) selectConfiguration(choice, appID, file string) (app, launchCon
 	}
 	// An active file still has precedence. Never use a named default to
 	// bypass the existing source/selection checks or launch another module.
-	if choice == "" && appID == "" {
-		if found, ok := p.findLaunch(p.DefaultLaunch); ok && found.App == a.ID {
-			l = found
-		}
+	if fallback.ID != "" && fallback.App == a.ID {
+		l = fallback
 	}
 	if l.ID != "" {
 		a = l.apply(a, p.Root)

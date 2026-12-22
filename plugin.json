@@ -123,10 +123,7 @@
         "cwd": "${project:root}",
         "in": "background",
         "when": {
-          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
-          "extensions": [
-            "java"
-          ]
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
         },
         "output": {
           "to": "open",
@@ -148,10 +145,7 @@
         "cwd": "${project:root}",
         "in": "background",
         "when": {
-          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
-          "extensions": [
-            "java"
-          ]
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
         },
         "output": "popup",
         "save": "all"
@@ -171,10 +165,7 @@
         "cwd": "${project:root}",
         "in": "background",
         "when": {
-          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
-          "extensions": [
-            "java"
-          ]
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
         },
         "output": "notify",
         "save": "all"
@@ -194,10 +185,7 @@
         "cwd": "${project:root}",
         "in": "background",
         "when": {
-          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
-          "extensions": [
-            "java"
-          ]
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
         },
         "output": "notify",
         "save": "all"
@@ -216,10 +204,7 @@
         "cwd": "${project:root}",
         "in": "background",
         "when": {
-          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
-          "extensions": [
-            "java"
-          ]
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
         },
         "output": "notify",
         "save": "all"
@@ -564,10 +549,7 @@
         "title": "%dialog.manage%",
         "command": "dialog:h3xwave.spring-boot-go.manage",
         "when": {
-          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"],
-          "extensions": [
-            "java"
-          ]
+          "projectFiles": [".winc/spring-boot-go.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
         }
       },
       {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -99,6 +98,45 @@ func TestNamedConfigurationCompatibilityAndEditing(t *testing.T) {
 	}
 }
 
+func TestNamedDefaultFollowsActiveSourceOrFallsBack(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, data string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pom.xml", "<project/>")
+	write("README.md", "# workspace")
+	write("admin/pom.xml", "<project/>")
+	write("agent/pom.xml", "<project/>")
+	write("agent/src/main/java/demo/Other.java", `package demo; class Other { public static void main(String[] a) {} }`)
+	write(configFile, `{"version":1,"defaultLaunch":"local","apps":[
+		{"id":"admin","module":"admin","mainClass":"demo.Admin","args":[]},
+		{"id":"agent","module":"agent","mainClass":"demo.Agent","args":[]}],
+		"launchConfigurations":[{"id":"local","name":"Local admin","app":"admin"}]}`)
+	p, err := readProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ file, app, launch string }{
+		{"README.md", "admin", "local"},
+		{"agent/src/main/java/demo/Agent.java", "agent", ""},
+	} {
+		a, l, err := p.selectConfiguration("", "", filepath.Join(root, tc.file))
+		if err != nil || a.ID != tc.app || l.ID != tc.launch {
+			t.Errorf("%s selected %s %s: %v", tc.file, a.ID, l.ID, err)
+		}
+	}
+	if _, _, err := p.selectConfiguration("", "", filepath.Join(root, "agent/src/main/java/demo/Other.java")); err == nil {
+		t.Fatal("named default masked an unconfigured active main class")
+	}
+}
+
 func TestEditBrokenConfigurationAndRejectEmptyRunSelection(t *testing.T) {
 	root := launchProjectFixture(t)
 	path := filepath.Join(root, filepath.FromSlash(configFile))
@@ -184,7 +222,7 @@ func TestNamedSessionPolicies(t *testing.T) {
 				t.Errorf("session %d: %v", i, err)
 			}
 		case <-ctx.Done():
-			t.Fatal(fmt.Errorf("a targeted session kept running: %w", ctx.Err()))
+			t.Fatalf("a targeted session kept running: %v", ctx.Err())
 		}
 	}
 }
